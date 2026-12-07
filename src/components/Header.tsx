@@ -7,6 +7,7 @@ interface HeaderProps {
   onClearSearch?: () => void;
   steamCount: number;
   steamOnlineCount?: number;
+  freeGameCount?: number;
   freeCount: number;
   productCount?: number;
   isAdminView: boolean;
@@ -25,6 +26,7 @@ export const Header: React.FC<HeaderProps> = ({
   onClearSearch,
   steamCount,
   steamOnlineCount = 0,
+  freeGameCount = 0,
   freeCount,
   productCount = 0,
   isAdminView,
@@ -113,7 +115,7 @@ export const Header: React.FC<HeaderProps> = ({
           {!isAdminView && !isPosView ? (
             <nav
               aria-label="Catalog Categories"
-              className="hidden md:flex flex-1 items-center justify-center gap-4 lg:gap-6 min-w-0 xl:flex-none xl:absolute xl:left-1/2 xl:-translate-x-1/2"
+              className="hidden md:flex flex-1 items-center justify-center gap-3 lg:gap-4 xl:gap-5 min-w-0 overflow-x-auto"
             >
               <a
                 href="#steam"
@@ -196,6 +198,27 @@ export const Header: React.FC<HeaderProps> = ({
                 <span>GameថែមExternal</span>
                 <span className="text-[11px] font-semibold tabular-nums text-gray-400">
                   {freeCount}
+                </span>
+              </a>
+
+              <a
+                href="#free-game"
+                onClick={(e) => {
+                  if (!e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) {
+                    e.preventDefault();
+                    onTabChange('free-game');
+                  }
+                }}
+                className={`relative py-2 font-orbitron font-bold text-xs lg:text-[13px] tracking-wide transition-colors duration-200 flex items-baseline gap-2 cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
+                  activeTab === 'free-game'
+                    ? 'text-white border-emerald-400'
+                    : 'text-gray-400 hover:text-gray-100 border-transparent'
+                }`}
+                title="Free PC Games"
+              >
+                <span>Free Game</span>
+                <span className="text-[11px] font-semibold tabular-nums text-gray-400">
+                  {freeGameCount}
                 </span>
               </a>
 
@@ -424,6 +447,23 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <span>GameថែមExternal</span>
               <span className="text-[10px] font-semibold tabular-nums text-gray-400">{freeCount}</span>
+            </a>
+            <a
+              href="#free-game"
+              onClick={(e) => {
+                if (!e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) {
+                  e.preventDefault();
+                  onTabChange('free-game');
+                }
+              }}
+              className={`py-1.5 font-orbitron font-bold text-[11px] tracking-wide whitespace-nowrap shrink-0 flex items-baseline gap-1.5 transition border-b-2 cursor-pointer ${
+                activeTab === 'free-game'
+                  ? 'text-white border-emerald-400'
+                  : 'text-gray-400 border-transparent'
+              }`}
+            >
+              <span>Free Game</span>
+              <span className="text-[10px] font-semibold tabular-nums text-gray-400">{freeGameCount}</span>
             </a>
             <a
               href="#contact"

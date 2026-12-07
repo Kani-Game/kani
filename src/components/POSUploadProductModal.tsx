@@ -652,7 +652,7 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
                 <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-1.5">
                   Category / Tag <span className="text-red-400">*</span>
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -726,6 +726,25 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
                     <i className="fa-solid fa-gift text-xs"></i>
                     <span>External (Free)</span>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTag('Free Game');
+                      setPrice('0');
+                      if (!genre.trim() || genre === 'Hardware' || genre === 'Gaming Device') {
+                        setGenre('Action RPG');
+                      }
+                    }}
+                    className={`py-2 px-2 rounded-xl text-xs font-bold font-rajdhani border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                      tag === 'Free Game'
+                        ? 'bg-emerald-600 text-white border-emerald-400 shadow-md'
+                        : 'bg-[#131b2e] text-gray-400 border-purple-900/40 hover:text-white'
+                    }`}
+                  >
+                    <i className="fa-solid fa-gamepad text-xs"></i>
+                    <span>Free Game</span>
+                  </button>
                 </div>
 
                 <div className="flex gap-2">
@@ -734,7 +753,8 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
                       tag === 'Product' ||
                       tag === 'Steam Offline' ||
                       tag === 'Steam Online' ||
-                      tag === 'Gameថែមពេលទិញ External'
+                      tag === 'Gameថែមពេលទិញ External' ||
+                      tag === 'Free Game'
                         ? ''
                         : tag
                     }

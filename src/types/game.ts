@@ -71,7 +71,7 @@ export interface SteamOnlineAutoSyncConfig {
   updatedAt?: string;
 }
 
-export type GameTab = 'steam' | 'steam-online' | 'free' | 'product' | 'contact' | 'all';
+export type GameTab = 'steam' | 'steam-online' | 'free-game' | 'free' | 'product' | 'contact' | 'all';
 
 export type AppViewMode = 'store' | 'pos' | 'admin';
 
@@ -235,6 +235,9 @@ export interface SiteSettings {
   steamOnlineCoverSlides?: SteamOnlineCoverSlide[]; // Customizable Steam Online Photo/Video/Text+Discount cover slides
   productCoverSlides?: SteamOnlineCoverSlide[]; // Customizable Product tab Photo/Video/Text cover slides
   externalCoverSlides?: SteamOnlineCoverSlide[]; // Customizable GameថែមExternal tab Photo/Video/Text cover slides
+  freeGameCoverSlides?: SteamOnlineCoverSlide[]; // Customizable Free Game tab Photo/Video/Text cover slides
+  showSteamOfflinePrice?: boolean; // Toggle showing prices on Steam Offline catalog cards
+  showProductPrice?: boolean; // Toggle showing prices on Product catalog cards
 }
 
 export type UserRole = 'admin' | 'pos';

@@ -425,6 +425,8 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   telegramNotePlaceholder: 'ឧទាហរណ៍: Sokha - 012 345 678',
   khrExchangeRate: 4100,
   posCashierName: 'Kani Cashier',
+  showSteamOfflinePrice: false,
+  showProductPrice: false,
 };
 
 
@@ -540,11 +542,17 @@ async function idbSet(key: string, value: any): Promise<void> {
   }
 }
 
+export function isFreeGameTag(tag?: string): boolean {
+  const lower = (tag || '').trim().toLowerCase();
+  return lower.includes('free game') || lower === 'free' || lower === 'free games';
+}
+
 function getGameCategoryBucket(tag?: string): string {
   const t = (tag || '').trim().toLowerCase();
   if (t.includes('steam online') || t === 'online') return 'steam_online';
   if (t.includes('steam offline') || t === 'steam') return 'steam_offline';
   if (t.includes('product')) return 'product';
+  if (isFreeGameTag(tag)) return 'free_game';
   return 'external_free';
 }
 

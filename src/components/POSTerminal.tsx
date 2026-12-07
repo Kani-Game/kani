@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Game, POSCartItem, POSSaleRecord, SiteSettings, UserRole } from '../types/game';
-import { StorageService } from '../services/storageService';
+import { StorageService, isFreeGameTag } from '../services/storageService';
 import { POSReceiptModal } from './POSReceiptModal';
 import { POSSalesHistoryModal } from './POSSalesHistoryModal';
 import { POSPaymentModal } from './POSPaymentModal';
@@ -89,8 +89,11 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
         matchCategory = lowerTag.includes('steam') && lowerTag.includes('online');
       } else if (selectedCategory === 'product') {
         matchCategory = lowerTag.includes('product');
+      } else if (selectedCategory === 'free-game') {
+        matchCategory = isFreeGameTag(g.tag);
       } else if (selectedCategory === 'free') {
-        matchCategory = !lowerTag.includes('steam') && !lowerTag.includes('product');
+        matchCategory =
+          !lowerTag.includes('steam') && !lowerTag.includes('product') && !isFreeGameTag(g.tag);
       } else if (selectedCategory !== 'all') {
         matchCategory = g.tag === selectedCategory;
       }
@@ -461,6 +464,18 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
             </button>
 
             <button
+              onClick={() => setSelectedCategory('free-game')}
+              className={`px-3 py-1.5 rounded-lg font-rajdhani font-bold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
+                selectedCategory === 'free-game'
+                  ? 'bg-emerald-600 text-white shadow'
+                  : 'bg-[#131b2e] text-emerald-400 hover:text-white border border-emerald-900/40'
+              }`}
+            >
+              <i className="fa-solid fa-gamepad"></i>
+              <span>Free Game ({games.filter((g) => isFreeGameTag(g.tag)).length})</span>
+            </button>
+
+            <button
               onClick={() => setSelectedCategory('free')}
               className={`px-3 py-1.5 rounded-lg font-rajdhani font-bold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
                 selectedCategory === 'free'
@@ -484,7 +499,13 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
             </button>
 
             {categories
-              .filter((c) => !c.toLowerCase().includes('steam') && !c.toLowerCase().includes('external') && !c.toLowerCase().includes('product'))
+              .filter(
+                (c) =>
+                  !c.toLowerCase().includes('steam') &&
+                  !c.toLowerCase().includes('external') &&
+                  !c.toLowerCase().includes('product') &&
+                  !isFreeGameTag(c)
+              )
               .map((cat) => (
                 <button
                   key={cat}

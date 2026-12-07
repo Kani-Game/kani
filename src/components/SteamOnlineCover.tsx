@@ -7,7 +7,7 @@ import {
 } from './CoverMediaModal';
 import { computeSteamOnlinePricing, getSteamHeroBackdropCandidates } from '../utils/pricingUtils';
 
-export type PromoCoverTarget = 'steam-online' | 'product' | 'external';
+export type PromoCoverTarget = 'steam-online' | 'product' | 'external' | 'free-game';
 
 interface SteamOnlineCoverProps {
   variant?: PromoCoverTarget;
@@ -58,6 +58,8 @@ export const SteamOnlineCover: React.FC<SteamOnlineCoverProps> = ({
         ? settings.productCoverSlides
         : variant === 'external'
         ? settings.externalCoverSlides
+        : variant === 'free-game'
+        ? settings.freeGameCoverSlides
         : settings.steamOnlineCoverSlides;
     const custom = Array.isArray(rawSlides)
       ? rawSlides.filter(
@@ -101,6 +103,24 @@ export const SteamOnlineCover: React.FC<SteamOnlineCoverProps> = ({
       ];
     }
 
+    if (variant === 'free-game') {
+      const freeGameImg = games.find((g) => Boolean(g.img))?.img || DEFAULT_COVER_IMAGE;
+      return [
+        {
+          id: 'default_free_game_cover',
+          mediaType: 'photo',
+          mediaUrl: freeGameImg,
+          title: 'FREE PC GAMES COLLECTION',
+          subtitle:
+            'ហ្គេម PC ឥតគិតថ្លៃ 100% សម្រាប់ទាញយកលេងភ្លាមៗ ឬស្នើសុំតាម Telegram ដោយមិនគិតថ្លៃ',
+          ctaLabel: 'ទាក់ទង Admin',
+          discountPrefix: '100%',
+          discountHighlight: 'FREE GAME',
+          showDiscount: true,
+        },
+      ];
+    }
+
     return [
       {
         id: 'default_steam_online_cover',
@@ -120,6 +140,7 @@ export const SteamOnlineCover: React.FC<SteamOnlineCoverProps> = ({
     settings.steamOnlineCoverSlides,
     settings.productCoverSlides,
     settings.externalCoverSlides,
+    settings.freeGameCoverSlides,
     games,
     topGameBackdrop,
     topCatalogDiscount,
@@ -824,7 +845,7 @@ export const SteamOnlineCover: React.FC<SteamOnlineCoverProps> = ({
                 onClick={onBrowseCatalog}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0d1524]/90 hover:bg-[#14223a] text-slate-100 border border-slate-700 hover:border-sky-400/60 font-rajdhani font-bold text-xs sm:text-sm transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                <i className="fa-brands fa-steam text-sky-400"></i>
+                <i className={variant === 'free-game' ? 'fa-solid fa-gamepad text-emerald-400' : 'fa-brands fa-steam text-sky-400'}></i>
                 <span>មើល Game ទាំងអស់ ({games.length})</span>
               </button>
             )}

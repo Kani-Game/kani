@@ -5,7 +5,7 @@
 
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { Game, GameTab, SiteSettings, UserRole, SteamOnlineAutoSyncConfig } from './types/game';
-import { StorageService } from './services/storageService';
+import { StorageService, isFreeGameTag } from './services/storageService';
 import { Header } from './components/Header';
 import { HeroBanner } from './components/HeroBanner';
 import { GameCard } from './components/GameCard';
@@ -55,6 +55,15 @@ const getTabFromUrl = (): GameTab => {
     pathname.endsWith('/contact')
   ) {
     return 'contact';
+  }
+
+  if (
+    hash === '#free-game' ||
+    hash.includes('free-game') ||
+    tabParam === 'free-game' ||
+    pathname.endsWith('/free-game')
+  ) {
+    return 'free-game';
   }
 
   if (
@@ -236,6 +245,8 @@ export default function App() {
           ? '#steam-online'
           : initialTab === 'product'
           ? '#product'
+          : initialTab === 'free-game'
+          ? '#free-game'
           : initialTab === 'contact'
           ? '#contact'
           : '#external';
@@ -431,6 +442,8 @@ export default function App() {
       ? '#steam-online'
       : tab === 'product'
       ? '#product'
+      : tab === 'free-game'
+      ? '#free-game'
       : tab === 'contact'
       ? '#contact'
       : '#external';
@@ -576,11 +589,15 @@ export default function App() {
     () => games.filter((g) => g.tag.toLowerCase().includes('product')),
     [games]
   );
+  const freeGameCatalog = useMemo(
+    () => games.filter((g) => isFreeGameTag(g.tag)),
+    [games]
+  );
   const freeGames = useMemo(
     () =>
       games.filter((g) => {
         const lower = g.tag.toLowerCase();
-        return !lower.includes('steam') && !lower.includes('product');
+        return !lower.includes('steam') && !lower.includes('product') && !isFreeGameTag(g.tag);
       }),
     [games]
   );
@@ -594,13 +611,15 @@ export default function App() {
         ? steamOnlineGames
         : activeTab === 'product'
         ? productGames
+        : activeTab === 'free-game'
+        ? freeGameCatalog
         : freeGames;
     const genres = new Set<string>();
     currentList.forEach((g) => {
       if (g.genre) genres.add(g.genre.trim());
     });
     return Array.from(genres).sort();
-  }, [activeTab, steamGames, steamOnlineGames, freeGames, productGames]);
+  }, [activeTab, steamGames, steamOnlineGames, freeGameCatalog, freeGames, productGames]);
 
   // Filtered & Sorted Games for storefront
   const displayedGames = useMemo(() => {
@@ -611,6 +630,8 @@ export default function App() {
         ? [...steamOnlineGames]
         : activeTab === 'product'
         ? [...productGames]
+        : activeTab === 'free-game'
+        ? [...freeGameCatalog]
         : [...freeGames];
 
     // Search filter
@@ -644,7 +665,7 @@ export default function App() {
     }
 
     return list;
-  }, [activeTab, steamGames, steamOnlineGames, freeGames, productGames, searchTerm, genreFilter, sortBy, steamOnlineSyncConfig.discountPercent]);
+  }, [activeTab, steamGames, steamOnlineGames, freeGameCatalog, freeGames, productGames, searchTerm, genreFilter, sortBy, steamOnlineSyncConfig.discountPercent]);
 
   // Game Selection handlers
   const toggleSelectGame = (game: Game) => {
@@ -882,6 +903,7 @@ export default function App() {
         onClearSearch={() => setSearchTerm('')}
         steamCount={steamGames.length}
         steamOnlineCount={steamOnlineGames.length}
+        freeGameCount={freeGameCatalog.length}
         freeCount={freeGames.length}
         productCount={productGames.length}
         isAdminView={isAdminView}
@@ -1004,6 +1026,23 @@ export default function App() {
                 if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
             />
+          ) : activeTab === 'free-game' ? (
+            <SteamOnlineCover
+              key="free-game"
+              variant="free-game"
+              settings={settings}
+              games={freeGameCatalog}
+              canEditCover={isLoggedIn && currentUserRole !== 'pos'}
+              onEditCover={() => setPromoCoverModalTarget('free-game')}
+              onOpenTelegram={() => {
+                const handle = settings.telegramAdminHandle.replace('@', '');
+                window.open(`https://t.me/${handle}`, '_blank');
+              }}
+              onBrowseCatalog={() => {
+                const el = document.getElementById('catalog-section');
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+            />
           ) : activeTab === 'free' ? (
             <SteamOnlineCover
               key="external"
@@ -1068,6 +1107,11 @@ export default function App() {
                     <i className="fa-solid fa-box-open text-sky-400 text-2xl"></i>
                     <span>Gaming Products &amp; Accessories (ទំនិញ)</span>
                   </>
+                ) : activeTab === 'free-game' ? (
+                  <>
+                    <i className="fa-solid fa-gamepad text-emerald-400 text-2xl"></i>
+                    <span>Free Game</span>
+                  </>
                 ) : (
                   <>
                     <i className="fa-solid fa-gift text-cyan-400 text-2xl"></i>
@@ -1083,6 +1127,8 @@ export default function App() {
                     ? 'បញ្ជី Steam Online Games & Accounts — ទាញយក Game ថ្មីៗពី Steam ដោយស្វ័យប្រវត្តិ'
                     : activeTab === 'product'
                     ? 'ទំនិញគ្រឿងបន្លាស់ ឧបករណ៍ហ្គេម External HDD និង Accessories គុណភាពខ្ពស់'
+                    : activeTab === 'free-game'
+                    ? 'បញ្ជី Free Game ឥតគិតថ្លៃ 100% សម្រាប់ទាញយក ឬ Request តាម Telegram'
                     : 'បញ្ជី Game ឥតគិតថ្លៃសម្រាប់ទាញយក ឬ Request តាម Telegram'}
                 </p>
                 {activeTab === 'steam-online' && isLoggedIn && currentUserRole !== 'pos' && (
@@ -1269,6 +1315,8 @@ export default function App() {
                   onOpenPreview={setPreviewGame}
                   onSendToTelegram={handleSendSingleGameToTelegram}
                   steamOnlineDiscountPercent={steamOnlineSyncConfig.discountPercent ?? 0}
+                  showSteamOfflinePrice={Boolean(settings.showSteamOfflinePrice)}
+                  showProductPrice={Boolean(settings.showProductPrice)}
                 />
               ))}
             </div>
@@ -1367,6 +1415,8 @@ export default function App() {
         adminHandle={settings.telegramAdminHandle}
         onSendToTelegram={handleSendSingleGameToTelegram}
         steamOnlineDiscountPercent={steamOnlineSyncConfig.discountPercent ?? 0}
+        showSteamOfflinePrice={Boolean(settings.showSteamOfflinePrice)}
+        showProductPrice={Boolean(settings.showProductPrice)}
         onSaveGameSpec={(targetGame, spec) => {
           const latestGame =
             StorageService.getGames().find((g) => g.id === targetGame.id) || targetGame;

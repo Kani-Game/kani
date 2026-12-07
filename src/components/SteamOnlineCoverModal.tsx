@@ -19,7 +19,7 @@ interface SteamOnlineCoverFormProps {
 const TARGET_META: Record<
   PromoCoverTarget,
   {
-    settingsKey: 'steamOnlineCoverSlides' | 'productCoverSlides' | 'externalCoverSlides';
+    settingsKey: 'steamOnlineCoverSlides' | 'productCoverSlides' | 'externalCoverSlides' | 'freeGameCoverSlides';
     label: string;
     modalTitle: string;
     saveButton: string;
@@ -58,6 +58,16 @@ const TARGET_META: Record<
     defaultSubtitle: 'ជ្រើសរើសហ្គេម PC ពេញនិយមជាច្រើនដោយឥតគិតថ្លៃ នៅពេលទិញ External Hard Disk ពីហាងយើងខ្ញុំ',
     defaultPrefix: 'External',
     defaultHighlight: 'FREE GAMES',
+  },
+  'free-game': {
+    settingsKey: 'freeGameCoverSlides',
+    label: 'Free Game',
+    modalTitle: 'FREE GAME COVER (PHOTO / VIDEO / TEXT)',
+    saveButton: 'SAVE FREE GAME COVER',
+    defaultTitle: 'FREE PC GAMES COLLECTION',
+    defaultSubtitle: 'ហ្គេម PC ឥតគិតថ្លៃ 100% សម្រាប់ទាញយកលេងភ្លាមៗ ឬស្នើសុំតាម Telegram ដោយមិនគិតថ្លៃ',
+    defaultPrefix: '100%',
+    defaultHighlight: 'FREE GAME',
   },
 };
 

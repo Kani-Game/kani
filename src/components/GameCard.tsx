@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Game } from '../types/game';
 import { computeSteamOnlinePricing } from '../utils/pricingUtils';
+import { StorageService, isFreeGameTag } from '../services/storageService';
 
 interface GameCardProps {
   game: Game;
@@ -9,6 +10,8 @@ interface GameCardProps {
   onOpenPreview: (game: Game) => void;
   onSendToTelegram?: (game: Game) => void;
   steamOnlineDiscountPercent?: number;
+  showSteamOfflinePrice?: boolean;
+  showProductPrice?: boolean;
 }
 
 export const GameCard: React.FC<GameCardProps> = ({
@@ -18,6 +21,8 @@ export const GameCard: React.FC<GameCardProps> = ({
   onOpenPreview,
   onSendToTelegram,
   steamOnlineDiscountPercent = 0,
+  showSteamOfflinePrice = false,
+  showProductPrice = false,
 }) => {
   const [imgError, setImgError] = useState(false);
 
@@ -25,6 +30,10 @@ export const GameCard: React.FC<GameCardProps> = ({
   const isSteamOnline = lowerTag.includes('steam') && lowerTag.includes('online');
   const isSteam = lowerTag.includes('steam') && !lowerTag.includes('online');
   const isProduct = lowerTag.includes('product');
+  const isFreeGame = isFreeGameTag(game.tag);
+  const freeGameDescription = isFreeGame ? (game.description || '').trim() : '';
+  const shouldShowStandardPrice = (isSteam && showSteamOfflinePrice) || (isProduct && showProductPrice);
+  const standardPrice = shouldShowStandardPrice ? StorageService.getGamePrice(game) : 0;
 
   // Dedicated Redesigned Game Box Style for Steam Online
   if (isSteamOnline) {
@@ -202,17 +211,21 @@ export const GameCard: React.FC<GameCardProps> = ({
     );
   }
 
-  // Standard Card Design for Steam Offline, Product, and GameថែមExternal
+  // Standard Card Design for Steam Offline, Product, Free Game, and GameថែមExternal
   const categoryLabel = isSteam
     ? 'Steam Offline'
     : isProduct
     ? 'Product'
+    : isFreeGame
+    ? 'Free Game'
     : 'Free Gift';
 
   const typeIconClass = isSteam
     ? 'fa-brands fa-steam'
     : isProduct
     ? 'fa-solid fa-box-open'
+    : isFreeGame
+    ? 'fa-solid fa-gamepad'
     : 'fa-solid fa-gift';
 
   const frameGradient = isSelected
@@ -221,6 +234,8 @@ export const GameCard: React.FC<GameCardProps> = ({
     ? 'from-purple-500/80 via-fuchsia-500/85 to-purple-700/85'
     : isProduct
     ? 'from-sky-400/80 via-indigo-500/85 to-purple-500/85'
+    : isFreeGame
+    ? 'from-emerald-400/85 via-teal-500/85 to-cyan-500/85'
     : 'from-cyan-400/85 via-sky-500/85 to-blue-600/85';
 
   const topTabColor = isSelected
@@ -229,6 +244,8 @@ export const GameCard: React.FC<GameCardProps> = ({
     ? 'bg-fuchsia-500 shadow-[0_2px_12px_rgba(217,70,239,0.65)]'
     : isProduct
     ? 'bg-indigo-400 shadow-[0_2px_12px_rgba(129,140,248,0.65)]'
+    : isFreeGame
+    ? 'bg-emerald-400 shadow-[0_2px_12px_rgba(52,211,153,0.65)]'
     : 'bg-cyan-400 shadow-[0_2px_12px_rgba(34,211,238,0.65)]';
 
   const outerShadow = isSelected
@@ -237,6 +254,8 @@ export const GameCard: React.FC<GameCardProps> = ({
     ? 'shadow-[0_10px_24px_rgba(8,5,20,0.85)] group-hover:shadow-[0_12px_28px_rgba(217,70,239,0.38)]'
     : isProduct
     ? 'shadow-[0_10px_24px_rgba(8,5,20,0.85)] group-hover:shadow-[0_12px_28px_rgba(99,102,241,0.38)]'
+    : isFreeGame
+    ? 'shadow-[0_10px_24px_rgba(8,5,20,0.85)] group-hover:shadow-[0_12px_28px_rgba(52,211,153,0.38)]'
     : 'shadow-[0_10px_24px_rgba(8,5,20,0.85)] group-hover:shadow-[0_12px_28px_rgba(34,211,238,0.38)]';
 
   const headerSubtitle = game.genre || categoryLabel;
@@ -261,26 +280,37 @@ export const GameCard: React.FC<GameCardProps> = ({
 
         {/* Inner Dark Obsidian Card Shell */}
         <div className="relative w-full h-full rounded-[10.5px] bg-gradient-to-b from-[#17112c] via-[#100b21] to-[#0a0716] flex flex-col overflow-hidden">
-          {/* Top Header Row (Avatar/Category Icon + Label + Bookmark/Select Toggle) */}
-          <div className="relative z-20 flex items-center justify-between gap-2 px-2.5 pt-2.5 pb-1.5 shrink-0">
-            <div className="flex items-center gap-1.5 min-w-0">
+          {/* Top Header Row (Avatar/Category Icon + Centered Price or Label + Bookmark/Select Toggle) */}
+          <div className="relative z-20 flex items-center justify-between gap-1.5 px-2.5 pt-2.5 pb-1.5 shrink-0">
+            <div className="w-7 shrink-0 flex items-center justify-start">
               <div
                 className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center border ${
                   isSteam
                     ? 'bg-purple-950/90 border-fuchsia-400/50 text-fuchsia-300'
                     : isProduct
                     ? 'bg-indigo-950/90 border-indigo-400/50 text-sky-300'
+                    : isFreeGame
+                    ? 'bg-emerald-950/90 border-emerald-400/50 text-emerald-300'
                     : 'bg-cyan-950/90 border-cyan-400/50 text-cyan-300'
                 }`}
               >
                 <i className={`${typeIconClass} text-[10px]`}></i>
               </div>
-              <div className="min-w-0 leading-tight">
+            </div>
+
+            {shouldShowStandardPrice ? (
+              <div className="min-w-0 flex-1 flex items-center justify-center leading-none">
+                <span className="font-mono font-black text-base sm:text-lg leading-none tracking-tight text-emerald-300 tabular-nums drop-shadow-[0_0_10px_rgba(52,211,153,0.45)]">
+                  {standardPrice <= 0 ? 'FREE' : `$${standardPrice.toFixed(2)}`}
+                </span>
+              </div>
+            ) : (
+              <div className="min-w-0 flex-1 flex items-center leading-tight">
                 <p className="text-[11px] font-medium text-gray-200 truncate">
                   {headerSubtitle}
                 </p>
               </div>
-            </div>
+            )}
 
             {/* Top-Right Circular Bookmark Toggle Dedicated to List Selection */}
             <button
@@ -350,6 +380,15 @@ export const GameCard: React.FC<GameCardProps> = ({
                 {game.name}
               </h4>
 
+              {freeGameDescription && (
+                <p
+                  title={freeGameDescription}
+                  className="text-[11px] text-emerald-100/90 leading-snug line-clamp-2 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]"
+                >
+                  {freeGameDescription}
+                </p>
+              )}
+
               {/* Clean Compact Action Strip (50% / 25% / 25%) */}
               <div
                 className="grid grid-cols-4 gap-1 w-full"
@@ -412,6 +451,8 @@ export const GameCard: React.FC<GameCardProps> = ({
                 ? 'bg-gradient-to-r from-purple-500/40 via-fuchsia-400 to-purple-500/40'
                 : isProduct
                 ? 'bg-gradient-to-r from-indigo-500/40 via-sky-400 to-purple-500/40'
+                : isFreeGame
+                ? 'bg-gradient-to-r from-emerald-500/40 via-emerald-300 to-teal-500/40'
                 : 'bg-gradient-to-r from-cyan-500/40 via-cyan-300 to-blue-500/40'
             }`}
           />

@@ -105,7 +105,10 @@
         "coverCards": { "type": "array", "description": "Featured storefront cover promo cards" },
         "steamOnlineCoverSlides": { "type": "array", "description": "Customizable Steam Online cover photo/video/text slides" },
         "productCoverSlides": { "type": "array", "description": "Customizable Product category cover photo/video/text slides" },
-        "externalCoverSlides": { "type": "array", "description": "Customizable GameថែមExternal category cover photo/video/text slides" }
+        "externalCoverSlides": { "type": "array", "description": "Customizable GameថែមExternal category cover photo/video/text slides" },
+        "freeGameCoverSlides": { "type": "array", "description": "Customizable Free Game category cover photo/video/text slides" },
+        "showSteamOfflinePrice": { "type": "boolean", "description": "Toggle showing prices on Steam Offline catalog cards" },
+        "showProductPrice": { "type": "boolean", "description": "Toggle showing prices on Product catalog cards" }
       }
     },
     "ReportSavings": {

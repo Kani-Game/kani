@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { Game, SiteSettings, SteamSpecData, UserAccountsConfig, UserRole, SteamOnlineAutoSyncConfig, SteamOnlineSyncSource } from '../types/game';
-import { StorageService } from '../services/storageService';
+import { StorageService, isFreeGameTag } from '../services/storageService';
 import { POSUploadProductModal } from './POSUploadProductModal';
 import { POSMultiUploadModal } from './POSMultiUploadModal';
 import { DailyFinancialReport } from './DailyFinancialReport';
@@ -333,7 +333,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ? g.tag.toLowerCase().includes('steam') && g.tag.toLowerCase().includes('online')
         : tagFilter === 'steam'
         ? g.tag.toLowerCase().includes('steam') && !g.tag.toLowerCase().includes('online')
-        : !g.tag.toLowerCase().includes('steam') && !g.tag.toLowerCase().includes('product');
+        : tagFilter === 'free-game'
+        ? isFreeGameTag(g.tag)
+        : !g.tag.toLowerCase().includes('steam') &&
+          !g.tag.toLowerCase().includes('product') &&
+          !isFreeGameTag(g.tag);
     const isProduct = g.tag.toLowerCase().includes('product');
     const matchesSpec =
       specFilter === 'all'
@@ -355,7 +359,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return lower.includes('steam') && lower.includes('online');
   }).length;
   const productCount = games.filter((g) => g.tag.toLowerCase().includes('product')).length;
-  const freeCount = games.length - steamCount - steamOnlineCount - productCount;
+  const freeGameCount = games.filter((g) => isFreeGameTag(g.tag)).length;
+  const freeCount = games.length - steamCount - steamOnlineCount - productCount - freeGameCount;
   const missingSpecsCount = games.filter(
     (g) => !g.tag.toLowerCase().includes('product') && !g.skipSteamLink && !g.steamSpec
   ).length;
@@ -1129,6 +1134,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <option value="steam">Steam Offline ({steamCount})</option>
                   <option value="steam-online">Steam Online ({steamOnlineCount})</option>
                   <option value="product">Product ({productCount})</option>
+                  <option value="free-game">Free Game ({freeGameCount})</option>
                   <option value="free">Gameថែមពេលទិញ External ({freeCount})</option>
                 </select>
 
@@ -1193,6 +1199,68 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {genreSyncProgress
                       ? `Types ${genreSyncProgress.done}/${genreSyncProgress.total} (${genreSyncProgress.updated} fixed)...`
                       : 'Sync Game Types'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextVal = !Boolean(settings.showSteamOfflinePrice);
+                    onSaveSettings({ ...settings, showSteamOfflinePrice: nextVal });
+                    onShowToast(
+                      nextVal
+                        ? '💰 Steam Offline Price: ON (បង្ហាញតម្លៃលើ Steam Offline Catalog)'
+                        : '🙈 Steam Offline Price: OFF (លាក់តម្លៃលើ Steam Offline Catalog)',
+                      'info'
+                    );
+                  }}
+                  className={`px-3.5 py-2 rounded-xl font-semibold text-xs flex items-center gap-2 transition cursor-pointer whitespace-nowrap border ${
+                    settings.showSteamOfflinePrice
+                      ? 'bg-emerald-950/75 hover:bg-emerald-900/80 text-emerald-200 border-emerald-500/45'
+                      : 'bg-[#131b2e] hover:bg-gray-800 text-gray-300 border-gray-700'
+                  }`}
+                  title="Show or hide prices on Steam Offline catalog cards"
+                >
+                  <i
+                    className={`fa-solid ${
+                      settings.showSteamOfflinePrice
+                        ? 'fa-dollar-sign text-emerald-300'
+                        : 'fa-eye-slash text-gray-400'
+                    }`}
+                  ></i>
+                  <span>
+                    Steam Offline Price: {settings.showSteamOfflinePrice ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextVal = !Boolean(settings.showProductPrice);
+                    onSaveSettings({ ...settings, showProductPrice: nextVal });
+                    onShowToast(
+                      nextVal
+                        ? '💰 Product Price: ON (បង្ហាញតម្លៃលើ Product Catalog)'
+                        : '🙈 Product Price: OFF (លាក់តម្លៃលើ Product Catalog)',
+                      'info'
+                    );
+                  }}
+                  className={`px-3.5 py-2 rounded-xl font-semibold text-xs flex items-center gap-2 transition cursor-pointer whitespace-nowrap border ${
+                    settings.showProductPrice
+                      ? 'bg-sky-950/75 hover:bg-sky-900/80 text-sky-200 border-sky-500/45'
+                      : 'bg-[#131b2e] hover:bg-gray-800 text-gray-300 border-gray-700'
+                  }`}
+                  title="Show or hide prices on Product catalog cards"
+                >
+                  <i
+                    className={`fa-solid ${
+                      settings.showProductPrice
+                        ? 'fa-dollar-sign text-sky-300'
+                        : 'fa-eye-slash text-gray-400'
+                    }`}
+                  ></i>
+                  <span>
+                    Product Price: {settings.showProductPrice ? 'ON' : 'OFF'}
                   </span>
                 </button>
 
@@ -2133,6 +2201,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         } else if (
                           (nextTag === 'Steam Offline' ||
                             nextTag === 'Steam Online' ||
+                            nextTag === 'Free Game' ||
                             nextTag === 'Gameថែមពេលទិញ External') &&
                           (!formGenre.trim() || formGenre === 'Hardware' || formGenre === 'Gaming Device')
                         ) {
@@ -2144,6 +2213,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <option value="Steam Offline">Steam Offline</option>
                       <option value="Steam Online">Steam Online</option>
                       <option value="Product">Product (ទំនិញ / រូបវន្ត)</option>
+                      <option value="Free Game">Free Game (ហ្គេមឥតគិតថ្លៃ)</option>
                       <option value="Account">Account (គណនី)</option>
                       <option value="Gameថែមពេលទិញ External">Gameថែមពេលទិញ External</option>
                       <option value="Custom Game">Custom Game</option>
@@ -2476,6 +2546,89 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* TAB: SETTINGS & TELEGRAM */}
         {activeTab === 'settings' && (
           <div className="max-w-4xl mx-auto space-y-8">
+            {/* Catalog Price Visibility Controls */}
+            <div className="bg-[#0f172a] p-6 sm:p-8 rounded-2xl border border-emerald-500/40 shadow-2xl">
+              <div className="flex items-center gap-3 mb-5 pb-4 border-b border-slate-800">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-emerald-300">
+                  <i className="fa-solid fa-tags text-lg"></i>
+                </div>
+                <div>
+                  <h3 className="font-orbitron font-bold text-lg text-white">
+                    CATALOG PRICE DISPLAY (SHOW / OFF)
+                  </h3>
+                  <p className="text-xs text-gray-400">
+                    Control whether storefront cards display prices on Steam Offline and Product catalogs.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex items-center justify-between gap-3 p-4 rounded-xl bg-[#131b2e] border border-purple-900/40">
+                  <div>
+                    <div className="font-orbitron font-bold text-sm text-white">
+                      Steam Offline Catalog
+                    </div>
+                    <div className="text-xs text-gray-400 mt-0.5">
+                      {settings.showSteamOfflinePrice
+                        ? 'Showing prices on storefront cards'
+                        : 'Prices hidden on storefront cards'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextVal = !Boolean(settings.showSteamOfflinePrice);
+                      onSaveSettings({ ...settings, showSteamOfflinePrice: nextVal });
+                      onShowToast(
+                        nextVal
+                          ? '💰 Steam Offline Price: ON'
+                          : '🙈 Steam Offline Price: OFF',
+                        'info'
+                      );
+                    }}
+                    className={`px-4 py-2 rounded-xl font-orbitron font-bold text-xs transition cursor-pointer whitespace-nowrap border ${
+                      settings.showSteamOfflinePrice
+                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400 shadow-md shadow-emerald-950/60'
+                        : 'bg-slate-800 hover:bg-slate-700 text-gray-300 border-slate-600'
+                    }`}
+                  >
+                    {settings.showSteamOfflinePrice ? 'SHOW PRICE: ON' : 'OFF PRICE'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 p-4 rounded-xl bg-[#131b2e] border border-sky-900/40">
+                  <div>
+                    <div className="font-orbitron font-bold text-sm text-white">
+                      Product Catalog
+                    </div>
+                    <div className="text-xs text-gray-400 mt-0.5">
+                      {settings.showProductPrice
+                        ? 'Showing prices on storefront cards'
+                        : 'Prices hidden on storefront cards'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextVal = !Boolean(settings.showProductPrice);
+                      onSaveSettings({ ...settings, showProductPrice: nextVal });
+                      onShowToast(
+                        nextVal ? '💰 Product Price: ON' : '🙈 Product Price: OFF',
+                        'info'
+                      );
+                    }}
+                    className={`px-4 py-2 rounded-xl font-orbitron font-bold text-xs transition cursor-pointer whitespace-nowrap border ${
+                      settings.showProductPrice
+                        ? 'bg-sky-600 hover:bg-sky-500 text-white border-sky-400 shadow-md shadow-sky-950/60'
+                        : 'bg-slate-800 hover:bg-slate-700 text-gray-300 border-slate-600'
+                    }`}
+                  >
+                    {settings.showProductPrice ? 'SHOW PRICE: ON' : 'OFF PRICE'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
             {/* General Site & Telegram Settings Form */}
             <div className="bg-[#0f172a] p-6 sm:p-8 rounded-2xl border border-purple-500/40 shadow-2xl">
               <div className="flex items-center gap-3 mb-6 pb-4 border-b border-purple-900/40">
@@ -2762,7 +2915,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <p className="text-xs text-gray-400">
                       {adminPromoCoverTab === 'external'
                         ? 'Change the External cover artwork photos (Full or Side Panels) or add a looping background video.'
-                        : 'Set separate Cover Photos, Videos, Headlines & Promo Ribbons for Steam Online, Product, and GameថែមExternal.'}
+                        : 'Set separate Cover Photos, Videos, Headlines & Promo Ribbons for Steam Online, Product, Free Game, and GameថែមExternal.'}
                     </p>
                   </div>
                 </div>
@@ -2773,6 +2926,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     [
                       { id: 'steam-online', label: 'Steam Online', icon: 'fa-brands fa-steam' },
                       { id: 'product', label: 'Product', icon: 'fa-solid fa-box-open' },
+                      { id: 'free-game', label: 'Free Game', icon: 'fa-solid fa-gamepad' },
                       { id: 'external', label: 'GameថែមExternal', icon: 'fa-solid fa-gift' },
                     ] as const
                   ).map((tab) => {

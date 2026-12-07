@@ -6,6 +6,7 @@ import {
   SteamSpecResponse,
 } from '../services/steamService';
 import { computeSteamOnlinePricing } from '../utils/pricingUtils';
+import { StorageService, isFreeGameTag } from '../services/storageService';
 import {
   analyzePcCompatibilityWithAi,
   comparePcWithGameSpec,
@@ -29,6 +30,8 @@ interface GameModalProps {
   onSelectGenre?: (genre: string) => void;
   onSaveGameSpec?: (game: Game, spec: SteamSpecResponse) => void;
   steamOnlineDiscountPercent?: number;
+  showSteamOfflinePrice?: boolean;
+  showProductPrice?: boolean;
 }
 
 function getHardwareIconClass(label: string): string {
@@ -138,6 +141,8 @@ export const GameModal: React.FC<GameModalProps> = ({
   onSelectGenre,
   onSaveGameSpec,
   steamOnlineDiscountPercent = 0,
+  showSteamOfflinePrice = false,
+  showProductPrice = false,
 }) => {
   const [imgError, setImgError] = useState(false);
   const [steamSpec, setSteamSpec] = useState<SteamSpecResponse | null>(null);
@@ -154,6 +159,12 @@ export const GameModal: React.FC<GameModalProps> = ({
   const isSteamOnline = Boolean(
     game?.tag.toLowerCase().includes('steam') && game?.tag.toLowerCase().includes('online')
   );
+  const isSteamOffline = Boolean(
+    game?.tag.toLowerCase().includes('steam') && !game?.tag.toLowerCase().includes('online')
+  );
+  const isFreeGame = Boolean(game && isFreeGameTag(game.tag));
+  const shouldShowStandardPrice =
+    (isSteamOffline && showSteamOfflinePrice) || (isProduct && showProductPrice);
   const isSteamSkipped = Boolean(game?.skipSteamLink);
 
   const loadSpecs = useCallback(
@@ -319,6 +330,8 @@ export const GameModal: React.FC<GameModalProps> = ({
                           ? 'fa-solid fa-box-open'
                           : game.tag.toLowerCase().includes('steam')
                           ? 'fa-brands fa-steam'
+                          : isFreeGameTag(game.tag)
+                          ? 'fa-solid fa-gamepad'
                           : 'fa-solid fa-gift'
                       }
                     ></i>
@@ -375,6 +388,18 @@ export const GameModal: React.FC<GameModalProps> = ({
                     )
                   )}
 
+                  {isFreeGame && game.description?.trim() && (
+                    <div className="mt-3 rounded-xl bg-emerald-950/35 border border-emerald-500/35 px-3.5 py-2.5">
+                      <div className="text-[10px] font-orbitron font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5 mb-1">
+                        <i className="fa-solid fa-align-left text-[10px]"></i>
+                        <span>Description</span>
+                      </div>
+                      <p className="text-xs sm:text-[13px] text-gray-200 leading-relaxed whitespace-pre-line break-words">
+                        {game.description.trim()}
+                      </p>
+                    </div>
+                  )}
+
                   {isSteamOnline && (() => {
                     const pricing = computeSteamOnlinePricing(game, steamOnlineDiscountPercent);
                     if (pricing.steamOriginalPrice === undefined) return null;
@@ -422,6 +447,19 @@ export const GameModal: React.FC<GameModalProps> = ({
                       </div>
                     );
                   })()}
+
+                  {shouldShowStandardPrice && game && (
+                    <div className="mt-3 inline-flex items-center rounded-xl bg-[#0a101b] border border-emerald-500/40 tabular-nums px-3 py-1.5 gap-2.5">
+                      <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+                        {isProduct ? 'Product Price' : 'Steam Offline'}
+                      </span>
+                      <span className="text-base font-mono font-extrabold text-emerald-300">
+                        {StorageService.getGamePrice(game) <= 0
+                          ? 'FREE'
+                          : `$${StorageService.getGamePrice(game).toFixed(2)}`}
+                      </span>
+                    </div>
+                  )}
               </div>
 
               {/* Action Buttons */}

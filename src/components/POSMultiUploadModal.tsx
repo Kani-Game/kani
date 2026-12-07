@@ -32,6 +32,7 @@ const PRESET_BATCH_CATEGORIES = [
   'Steam Offline',
   'Steam Online',
   'Product',
+  'Free Game',
   'Gameថែមពេលទិញ External',
   'Gaming Accessories',
   'Steam Account',
@@ -480,7 +481,13 @@ export const POSMultiUploadModal: React.FC<POSMultiUploadModalProps> = ({
                 <div className="flex gap-1">
                   <select
                     value={defaultTag}
-                    onChange={(e) => setDefaultTag(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setDefaultTag(next);
+                      if (next === 'Free Game' || next === 'Gameថែមពេលទិញ External') {
+                        setDefaultPrice('0');
+                      }
+                    }}
                     className="flex-1 bg-[#0a0f1d] text-white rounded-lg px-2.5 py-1.5 border border-purple-500/30 outline-none"
                   >
                     {PRESET_BATCH_CATEGORIES.map((cat) => (
