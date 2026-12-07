@@ -412,7 +412,7 @@ export const POSMultiUploadModal: React.FC<POSMultiUploadModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-5xl 2xl:max-w-6xl bg-[#0f172a] border border-cyan-500/50 rounded-2xl shadow-[0_0_50px_rgba(6,182,212,0.25)] overflow-hidden my-6 flex flex-col max-h-[92vh]"
+        className="relative w-full max-w-6xl 2xl:max-w-[1400px] bg-[#0f172a] border border-cyan-500/50 rounded-2xl shadow-[0_0_50px_rgba(6,182,212,0.25)] overflow-hidden my-4 flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

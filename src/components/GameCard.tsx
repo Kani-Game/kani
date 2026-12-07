@@ -262,7 +262,7 @@ export const GameCard: React.FC<GameCardProps> = ({
 
   return (
     <div
-      onClick={() => onToggleSelect(game)}
+      onClick={() => (isFreeGame ? onOpenPreview(game) : onToggleSelect(game))}
       className="group relative aspect-[3/4.25] cursor-pointer transition-transform duration-200 hover:-translate-y-1.5 select-none"
     >
       {/* Neon Outer Rim Wrapper */}
@@ -312,27 +312,35 @@ export const GameCard: React.FC<GameCardProps> = ({
               </div>
             )}
 
-            {/* Top-Right Circular Bookmark Toggle Dedicated to List Selection */}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleSelect(game);
-              }}
-              className={`w-7 h-7 rounded-full shrink-0 flex items-center justify-center transition-all cursor-pointer border ${
-                isSelected
-                  ? 'bg-gradient-to-br from-fuchsia-500 to-purple-600 text-white border-fuchsia-300 shadow-[0_0_12px_rgba(217,70,239,0.75)]'
-                  : 'bg-[#090616]/90 text-gray-300 hover:text-white border-purple-500/35 hover:border-cyan-400/60'
-              }`}
-              title={isSelected ? 'លុបចេញពីបញ្ជី' : 'ជ្រើសរើស'}
-              aria-label={isSelected ? `Deselect ${game.name}` : `Select ${game.name}`}
-            >
-              <i
-                className={`fa-solid ${
-                  isSelected ? 'fa-check' : 'fa-bookmark'
-                } text-[10px]`}
-              ></i>
-            </button>
+            {/* Top-Right Circular Bookmark Toggle Dedicated to List Selection (Hidden for Free Game) */}
+            {!isFreeGame ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleSelect(game);
+                }}
+                className={`w-7 h-7 rounded-full shrink-0 flex items-center justify-center transition-all cursor-pointer border ${
+                  isSelected
+                    ? 'bg-gradient-to-br from-fuchsia-500 to-purple-600 text-white border-fuchsia-300 shadow-[0_0_12px_rgba(217,70,239,0.75)]'
+                    : 'bg-[#090616]/90 text-gray-300 hover:text-white border-purple-500/35 hover:border-cyan-400/60'
+                }`}
+                title={isSelected ? 'លុបចេញពីបញ្ជី' : 'ជ្រើសរើស'}
+                aria-label={isSelected ? `Deselect ${game.name}` : `Select ${game.name}`}
+              >
+                <i
+                  className={`fa-solid ${
+                    isSelected ? 'fa-check' : 'fa-bookmark'
+                  } text-[10px]`}
+                ></i>
+              </button>
+            ) : (
+              <div className="w-7 shrink-0 flex items-center justify-end">
+                <span className="text-[9px] font-orbitron font-bold uppercase tracking-wider text-emerald-300">
+                  FREE
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Inset Rounded Artwork Frame */}
@@ -389,55 +397,90 @@ export const GameCard: React.FC<GameCardProps> = ({
                 </p>
               )}
 
-              {/* Clean Compact Action Strip (50% / 25% / 25%) */}
-              <div
-                className="grid grid-cols-4 gap-1 w-full"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  onClick={() => onToggleSelect(game)}
-                  className={`${
-                    onSendToTelegram ? 'col-span-2' : 'col-span-3'
-                  } min-w-0 w-full h-7 px-1.5 rounded-md text-[11px] font-rajdhani font-bold tracking-wide transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
-                    isSelected
-                      ? 'bg-gradient-to-r from-purple-600 via-fuchsia-600 to-cyan-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.65)]'
-                      : 'bg-[#1a1236]/95 hover:bg-purple-700/80 text-gray-100 border border-purple-500/35 hover:border-fuchsia-400/70'
-                  }`}
+              {/* Action Strip: Details / Link for Free Game; 50% / 25% / 25% for other catalogs */}
+              {isFreeGame ? (
+                <div
+                  className="flex items-center gap-1.5 w-full"
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  <i
-                    className={`fa-solid ${
-                      isSelected ? 'fa-circle-check text-cyan-200' : 'fa-plus'
-                    } text-[10px] shrink-0`}
-                  ></i>
-                  <span className="truncate">{isSelected ? 'បានជ្រើស' : 'ជ្រើសរើស'}</span>
-                </button>
-
-                {onSendToTelegram && (
+                  {game.link?.trim() && (
+                    <a
+                      href={game.link.trim()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 min-w-0 h-7 px-2 rounded-md bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] font-rajdhani font-bold tracking-wide flex items-center justify-center gap-1.5 transition-all shadow-sm whitespace-nowrap"
+                      title="Open Link / Download"
+                    >
+                      <i className="fa-solid fa-download text-[10px] shrink-0"></i>
+                      <span className="truncate">ទាញយក</span>
+                    </a>
+                  )}
                   <button
                     type="button"
-                    onClick={() => onSendToTelegram(game)}
-                    className="col-span-1 min-w-0 w-full h-7 px-1 rounded-md bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white text-[11px] font-rajdhani font-bold tracking-wide flex items-center justify-center transition-all shadow-sm cursor-pointer whitespace-nowrap"
-                    title="ទិញតាម Telegram @kanigame168"
-                    aria-label={`ទិញ ${game.name} តាម Telegram`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenPreview(game);
+                    }}
+                    className={`${
+                      game.link?.trim() ? 'px-2.5 shrink-0' : 'flex-1 w-full px-2'
+                    } h-7 rounded-md bg-[#122624]/95 hover:bg-emerald-900/80 text-emerald-300 hover:text-white border border-emerald-500/40 hover:border-emerald-400 text-[11px] font-rajdhani font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap`}
+                    title="View Description & PC System Requirements"
+                    aria-label={`View Details for ${game.name}`}
                   >
-                    <span className="truncate">ទិញ</span>
+                    <i className="fa-solid fa-microchip text-[11px] shrink-0"></i>
+                    <span>{game.link?.trim() ? 'Spec' : 'មើលព័ត៌មាន & Spec'}</span>
                   </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenPreview(game);
-                  }}
-                  className="col-span-1 min-w-0 w-full h-7 rounded-md bg-[#16102d]/95 hover:bg-cyan-950/90 text-cyan-300 hover:text-white border border-cyan-500/35 hover:border-cyan-400 flex items-center justify-center transition-colors cursor-pointer"
-                  title="PC System Requirements (Steam Spec)"
-                  aria-label={`View PC System Requirements for ${game.name}`}
+                </div>
+              ) : (
+                <div
+                  className="grid grid-cols-4 gap-1 w-full"
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  <i className="fa-solid fa-microchip text-[11px]"></i>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => onToggleSelect(game)}
+                    className={`${
+                      onSendToTelegram ? 'col-span-2' : 'col-span-3'
+                    } min-w-0 w-full h-7 px-1.5 rounded-md text-[11px] font-rajdhani font-bold tracking-wide transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                      isSelected
+                        ? 'bg-gradient-to-r from-purple-600 via-fuchsia-600 to-cyan-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.65)]'
+                        : 'bg-[#1a1236]/95 hover:bg-purple-700/80 text-gray-100 border border-purple-500/35 hover:border-fuchsia-400/70'
+                    }`}
+                  >
+                    <i
+                      className={`fa-solid ${
+                        isSelected ? 'fa-circle-check text-cyan-200' : 'fa-plus'
+                      } text-[10px] shrink-0`}
+                    ></i>
+                    <span className="truncate">{isSelected ? 'បានជ្រើស' : 'ជ្រើសរើស'}</span>
+                  </button>
+
+                  {onSendToTelegram && (
+                    <button
+                      type="button"
+                      onClick={() => onSendToTelegram(game)}
+                      className="col-span-1 min-w-0 w-full h-7 px-1 rounded-md bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white text-[11px] font-rajdhani font-bold tracking-wide flex items-center justify-center transition-all shadow-sm cursor-pointer whitespace-nowrap"
+                      title="ទិញតាម Telegram @kanigame168"
+                      aria-label={`ទិញ ${game.name} តាម Telegram`}
+                    >
+                      <span className="truncate">ទិញ</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenPreview(game);
+                    }}
+                    className="col-span-1 min-w-0 w-full h-7 rounded-md bg-[#16102d]/95 hover:bg-cyan-950/90 text-cyan-300 hover:text-white border border-cyan-500/35 hover:border-cyan-400 flex items-center justify-center transition-colors cursor-pointer"
+                    title="PC System Requirements (Steam Spec)"
+                    aria-label={`View PC System Requirements for ${game.name}`}
+                  >
+                    <i className="fa-solid fa-microchip text-[11px]"></i>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

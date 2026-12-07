@@ -1225,23 +1225,27 @@ export default function App() {
                 <option value="name-desc">Z → A</option>
               </select>
 
-              <button
-                type="button"
-                onClick={handleSelectAllVisible}
-                className="px-3 py-2 bg-purple-900/40 hover:bg-purple-800/60 border border-purple-500/30 text-purple-200 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <i className="fa-solid fa-check-double text-purple-400"></i>
-                <span>Select All</span>
-              </button>
+              {activeTab !== 'free-game' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSelectAllVisible}
+                    className="px-3 py-2 bg-purple-900/40 hover:bg-purple-800/60 border border-purple-500/30 text-purple-200 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-check-double text-purple-400"></i>
+                    <span>Select All</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={handleClearAllSelection}
-                className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-gray-300 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <i className="fa-solid fa-trash-can text-red-400"></i>
-                <span>Clear</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={handleClearAllSelection}
+                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-gray-300 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-trash-can text-red-400"></i>
+                    <span>Clear</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
 

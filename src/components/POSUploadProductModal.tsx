@@ -465,7 +465,7 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
       onPaste={handleModalPaste}
     >
       <div
-        className="relative w-full max-w-3xl bg-[#0f172a] border border-purple-500/40 rounded-2xl shadow-2xl overflow-hidden my-6 flex flex-col max-h-[92vh]"
+        className="relative w-full max-w-6xl 2xl:max-w-[1360px] bg-[#0f172a] border border-purple-500/40 rounded-2xl shadow-2xl overflow-hidden my-4 flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -512,7 +512,7 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-5 flex-1">
+        <form onSubmit={handleSubmit} className="overflow-y-auto p-6 sm:p-7 space-y-5 flex-1">
           {/* Real-time sync alert banner */}
           <div className="p-3 rounded-xl bg-gradient-to-r from-purple-950/60 to-cyan-950/60 border border-purple-500/30 flex items-center gap-3 text-xs text-purple-200">
             <i className="fa-solid fa-bolt text-cyan-400 text-base shrink-0"></i>
@@ -521,9 +521,9 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8">
             {/* Left Column: Essential Product Info */}
-            <div className="space-y-4">
+            <div className="lg:col-span-7 space-y-4">
               {/* Steam Store Link (Optional — Disabled by Default for Unlinked Games) */}
               <div className="p-3 rounded-xl bg-gradient-to-br from-[#131c34] to-[#10172b] border border-cyan-500/35 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -996,7 +996,7 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
             </div>
 
             {/* Right Column: Image Upload & Preview */}
-            <div className="space-y-4 flex flex-col">
+            <div className="lg:col-span-5 space-y-4 flex flex-col">
               <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider">
                 Product Image / Cover Photo
               </label>

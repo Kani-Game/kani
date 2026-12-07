@@ -464,7 +464,7 @@ export const GameModal: React.FC<GameModalProps> = ({
 
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center gap-2 pt-2">
-                {onSendToTelegram && (
+                {!isFreeGame && onSendToTelegram && (
                   <button
                     type="button"
                     onClick={() => onSendToTelegram(game)}
@@ -475,28 +475,44 @@ export const GameModal: React.FC<GameModalProps> = ({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => onToggleSelect(game)}
-                  className={`py-2 px-4 rounded-xl font-orbitron font-bold text-xs transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
-                    isSelected
-                      ? 'bg-red-600/90 hover:bg-red-500 text-white shadow-md shadow-red-950/50'
-                      : 'bg-[#1e293b] hover:bg-[#273549] text-gray-100 border border-slate-700/80'
-                  }`}
-                >
-                  <i className={`fa-solid ${isSelected ? 'fa-xmark' : 'fa-check'}`}></i>
-                  <span>{isSelected ? 'លុបចេញពីបញ្ជី' : 'ជ្រើសរើស Game នេះ'}</span>
-                </button>
+                {!isFreeGame && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleSelect(game)}
+                    className={`py-2 px-4 rounded-xl font-orbitron font-bold text-xs transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+                      isSelected
+                        ? 'bg-red-600/90 hover:bg-red-500 text-white shadow-md shadow-red-950/50'
+                        : 'bg-[#1e293b] hover:bg-[#273549] text-gray-100 border border-slate-700/80'
+                    }`}
+                  >
+                    <i className={`fa-solid ${isSelected ? 'fa-xmark' : 'fa-check'}`}></i>
+                    <span>{isSelected ? 'លុបចេញពីបញ្ជី' : 'ជ្រើសរើស Game នេះ'}</span>
+                  </button>
+                )}
 
                 {steamStoreUrl && (
                   <a
                     href={steamStoreUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="py-2 px-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-cyan-300 hover:text-cyan-200 border border-cyan-500/35 text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                    className={`py-2 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap border ${
+                      isFreeGame && !steamStoreUrl.toLowerCase().includes('steampowered.com')
+                        ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white border-emerald-400/50 shadow-md'
+                        : 'bg-slate-800/90 hover:bg-slate-700 text-cyan-300 hover:text-cyan-200 border-cyan-500/35'
+                    }`}
                   >
-                    <i className="fa-brands fa-steam"></i>
-                    <span>View on Steam Store</span>
+                    <i
+                      className={
+                        isFreeGame && !steamStoreUrl.toLowerCase().includes('steampowered.com')
+                          ? 'fa-solid fa-download'
+                          : 'fa-brands fa-steam'
+                      }
+                    ></i>
+                    <span>
+                      {isFreeGame && !steamStoreUrl.toLowerCase().includes('steampowered.com')
+                        ? 'ទាញយក (Download Link)'
+                        : 'View on Steam Store'}
+                    </span>
                     <i className="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
                   </a>
                 )}
