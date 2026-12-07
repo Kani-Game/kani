@@ -12,6 +12,7 @@ import { extractSteamAppId, fetchSteamGenresBatch, fetchSteamSpec } from '../ser
 import { blobToCompressedDataUrl, compressDataUrl, compressImageFile } from '../utils/imageUtils';
 import { SteamOnlineSyncModal, SteamSyncModalState, SteamSyncFeedItem } from './SteamOnlineSyncModal';
 import { MissingSteamSpecsModal } from './MissingSteamSpecsModal';
+import { RichDescriptionEditor, renderRichDescription, stripMarkdownLinksForTitle } from './RichDescription';
 
 interface AdminDashboardProps {
   games: Game[];
@@ -1714,10 +1715,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 </div>
                                 {game.description && game.description.trim() && (
                                   <p
-                                    title={game.description}
+                                    title={stripMarkdownLinksForTitle(game.description)}
                                     className="text-[11px] text-amber-200/85 mt-0.5 line-clamp-1"
                                   >
-                                    {game.description}
+                                    {renderRichDescription(game.description)}
                                   </p>
                                 )}
                                 {game.link ? (
@@ -1935,10 +1936,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                           {isLarge && game.description && game.description.trim() && (
                             <p
-                              title={game.description}
+                              title={stripMarkdownLinksForTitle(game.description)}
                               className="text-[11px] text-amber-200/85 line-clamp-2 leading-relaxed"
                             >
-                              {game.description}
+                              {renderRichDescription(game.description)}
                             </p>
                           )}
 
@@ -2508,13 +2509,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1">DESCRIPTION</label>
-                  <textarea
-                    rows={6}
+                  <RichDescriptionEditor
                     value={formDesc}
-                    onChange={(e) => setFormDesc(e.target.value)}
-                    placeholder="Product description... (Supports multi-line text)"
-                    className="w-full bg-[#131b2e] text-xs text-gray-200 rounded-xl px-3 py-2 border border-purple-900/50 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/40 outline-none leading-relaxed"
+                    onChange={setFormDesc}
+                    label="DESCRIPTION"
+                    labelClassName="block text-xs font-semibold text-gray-300"
+                    rows={6}
+                    placeholder="Product description, e.g. [ទាញយកនៅទីនេះ](https://...) (Supports multi-line text)"
+                    textareaClassName="w-full bg-[#131b2e] text-xs text-gray-200 rounded-xl px-3 py-2 border border-purple-900/50 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/40 outline-none leading-relaxed"
                   />
                 </div>
 

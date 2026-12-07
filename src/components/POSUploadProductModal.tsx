@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Game, SteamSpecData } from '../types/game';
 import { compressImageFile, compressDataUrl, blobToCompressedDataUrl } from '../utils/imageUtils';
 import { extractSteamAppId, fetchSteamSpec } from '../services/steamService';
+import { RichDescriptionEditor } from './RichDescription';
 
 interface POSUploadProductModalProps {
   isOpen: boolean;
@@ -1176,16 +1177,15 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
                     className="w-full bg-[#131b2e] text-xs text-white placeholder-gray-500 rounded-xl px-3 py-1.5 border border-purple-500/20 focus:border-cyan-400 outline-none mb-2"
                   />
 
-                  <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
-                    Short Description (Shows on Receipt under Name)
-                  </label>
-                  <textarea
-                    rows={6}
+                  <RichDescriptionEditor
                     value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Short description, e.g., Steam Offline Lifetime Access, Version 1.0... (Supports multi-line text)"
-                    className="w-full bg-[#131b2e] text-xs text-white placeholder-gray-500 rounded-xl px-3 py-2 border border-purple-500/20 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/40 outline-none leading-relaxed"
-                  ></textarea>
+                    onChange={setDescription}
+                    label="Short Description / Links (Shows on Card & Modal)"
+                    labelClassName="block text-[11px] font-semibold text-gray-300 uppercase"
+                    rows={6}
+                    placeholder="Short description, e.g., [ទាញយកនៅទីនេះ](https://...) ឬព័ត៌មានហ្គេម..."
+                    textareaClassName="w-full bg-[#131b2e] text-xs text-white placeholder-gray-500 rounded-xl px-3 py-2 border border-purple-500/20 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/40 outline-none leading-relaxed"
+                  />
                 </div>
               </div>
             </div>

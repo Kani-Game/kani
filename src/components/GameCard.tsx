@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Game } from '../types/game';
 import { computeSteamOnlinePricing } from '../utils/pricingUtils';
 import { StorageService, isFreeGameTag } from '../services/storageService';
+import { renderRichDescription, stripMarkdownLinksForTitle } from './RichDescription';
 
 interface GameCardProps {
   game: Game;
@@ -390,10 +391,13 @@ export const GameCard: React.FC<GameCardProps> = ({
 
               {freeGameDescription && (
                 <p
-                  title={freeGameDescription}
+                  title={stripMarkdownLinksForTitle(freeGameDescription)}
                   className="text-[11px] text-emerald-100/90 leading-snug line-clamp-2 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]"
                 >
-                  {freeGameDescription}
+                  {renderRichDescription(
+                    freeGameDescription,
+                    'text-cyan-300 hover:text-cyan-200 underline decoration-cyan-400/80 underline-offset-2 font-bold inline-flex items-center gap-0.5'
+                  )}
                 </p>
               )}
 

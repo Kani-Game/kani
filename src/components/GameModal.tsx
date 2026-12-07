@@ -7,6 +7,7 @@ import {
 } from '../services/steamService';
 import { computeSteamOnlinePricing } from '../utils/pricingUtils';
 import { StorageService, isFreeGameTag } from '../services/storageService';
+import { renderRichDescription } from './RichDescription';
 import {
   analyzePcCompatibilityWithAi,
   comparePcWithGameSpec,
@@ -395,7 +396,7 @@ export const GameModal: React.FC<GameModalProps> = ({
                         <span>Description</span>
                       </div>
                       <p className="text-xs sm:text-[13px] text-gray-200 leading-relaxed whitespace-pre-line break-words">
-                        {game.description.trim()}
+                        {renderRichDescription(game.description.trim())}
                       </p>
                     </div>
                   )}
