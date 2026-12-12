@@ -283,6 +283,7 @@ let inFlightSteamOnlineSync: Promise<{
 }> | null = null;
 
 export const DEFAULT_BASE_SAVINGS_MONTH = '2026-11';
+export const DEFAULT_LEGACY_REPORT_MONTH = '2026-11';
 
 export const DEFAULT_REPORT_SAVINGS: ReportSavingsConfig = {
   transferToSave: 0,
@@ -298,11 +299,89 @@ export function getReportMonthKey(year: number, monthIndexZeroBased: number): st
   return `${year}-${String(m).padStart(2, '0')}`;
 }
 
+export function getReportMonthKeyFromDateObj(dateObj: Date = new Date()): string {
+  return getReportMonthKey(dateObj.getFullYear(), dateObj.getMonth());
+}
+
+export function parseReportDateToMonthKey(
+  dateStr?: string,
+  fallbackMonthKey: string = DEFAULT_LEGACY_REPORT_MONTH
+): string {
+  if (!dateStr || typeof dateStr !== 'string') return fallbackMonthKey;
+  const trimmed = dateStr.trim();
+  if (!trimmed) return fallbackMonthKey;
+
+  const monthNamesLower = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const namedMatch = trimmed.match(/^\d{1,2}[-\s/.]([a-zA-Z]{3,})[-\s/.](\d{2,4})$/);
+  if (namedMatch) {
+    const mIdx = monthNamesLower.indexOf(namedMatch[1].slice(0, 3).toLowerCase());
+    if (mIdx >= 0) {
+      const rawYear = parseInt(namedMatch[2], 10);
+      const year = rawYear < 100 ? 2000 + rawYear : rawYear;
+      return getReportMonthKey(year, mIdx);
+    }
+  }
+
+  const isoMatch = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (isoMatch) {
+    const year = parseInt(isoMatch[1], 10);
+    const m = parseInt(isoMatch[2], 10);
+    if (m >= 1 && m <= 12) {
+      return getReportMonthKey(year, m - 1);
+    }
+  }
+
+  const slashMatch = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+  if (slashMatch) {
+    const p1 = parseInt(slashMatch[1], 10);
+    const p2 = parseInt(slashMatch[2], 10);
+    const rawYear = parseInt(slashMatch[3], 10);
+    const year = rawYear < 100 ? 2000 + rawYear : rawYear;
+    if (p2 >= 1 && p2 <= 12) {
+      return getReportMonthKey(year, p2 - 1);
+    }
+    if (p1 >= 1 && p1 <= 12) {
+      return getReportMonthKey(year, p1 - 1);
+    }
+  }
+
+  if (/[a-zA-Z]{3}/.test(trimmed)) {
+    const parsed = new Date(trimmed);
+    if (!isNaN(parsed.getTime())) {
+      return getReportMonthKey(parsed.getFullYear(), parsed.getMonth());
+    }
+  }
+
+  return fallbackMonthKey;
+}
+
+export function getReportRowMonthKey(
+  row: Pick<DailyReportRow, 'monthKey' | 'date'>,
+  fallbackMonthKey: string = DEFAULT_LEGACY_REPORT_MONTH
+): string {
+  if (typeof row?.monthKey === 'string' && /^\d{4}-\d{2}$/.test(row.monthKey)) {
+    return row.monthKey;
+  }
+  return parseReportDateToMonthKey(row?.date, fallbackMonthKey);
+}
+
+export function getExpenseMonthKey(
+  expense: Pick<ExpenseItem, 'monthKey'>,
+  fallbackMonthKey: string = DEFAULT_LEGACY_REPORT_MONTH
+): string {
+  if (typeof expense?.monthKey === 'string' && /^\d{4}-\d{2}$/.test(expense.monthKey)) {
+    return expense.monthKey;
+  }
+  return fallbackMonthKey;
+}
+
 export function normalizeReportSavings(raw?: any): ReportSavingsConfig {
-  const baseMonthKey =
+  const rawBaseKey =
     typeof raw?.baseMonthKey === 'string' && /^\d{4}-\d{2}$/.test(raw.baseMonthKey)
       ? raw.baseMonthKey
       : DEFAULT_BASE_SAVINGS_MONTH;
+  // Anchor baseMonthKey to 2026-11 so prior month transfers (Nov U10/U11) always carry forward to Dec & next months
+  const baseMonthKey = rawBaseKey === '2026-12' ? DEFAULT_BASE_SAVINGS_MONTH : rawBaseKey;
 
   const prevSave =
     typeof raw?.prevSave === 'number' && !isNaN(raw.prevSave)
@@ -374,12 +453,18 @@ export function getMonthlySavingsSummary(
 
   let carrySave = normalized.prevSave;
   let carrySaveD = normalized.prevSaveD;
+  let priorTransfersSave = 0;
+  let priorTransfersSaveD = 0;
 
   // Automatically accumulate all prior months from baseKey up to (but not including) targetKey
   for (const [mKey, entry] of Object.entries(map)) {
     if (mKey >= baseKey && mKey < targetKey) {
-      carrySave += Number(entry.transferToSave) || 0;
-      carrySaveD += Number(entry.transferToSaveD) || 0;
+      const addSave = Number(entry.transferToSave) || 0;
+      const addSaveD = Number(entry.transferToSaveD) || 0;
+      carrySave += addSave;
+      carrySaveD += addSaveD;
+      priorTransfersSave += addSave;
+      priorTransfersSaveD += addSaveD;
     }
   }
 
@@ -393,6 +478,10 @@ export function getMonthlySavingsSummary(
     monthKey: targetKey,
     baseMonthKey: baseKey,
     isAutoCarryForward: targetKey > baseKey,
+    prevSaveBase: normalized.prevSave,
+    prevSaveDBase: normalized.prevSaveD,
+    priorTransfersSave,
+    priorTransfersSaveD,
     openingSave: carrySave,
     openingSaveD: carrySaveD,
     transferToSave,
@@ -458,30 +547,30 @@ export function formatReportDate(dateObj: Date = new Date()): string {
 }
 
 export const INITIAL_REPORT_ROWS: DailyReportRow[] = [
-  { id: 'rep_1', gameName: 'Mount & Blade II: Bannerlord', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '1-Nov-2026' },
-  { id: 'rep_2', gameName: 'WWE 2k26', category: 'Product', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '1-Nov-2026' },
-  { id: 'rep_3', gameName: 'FC26', category: 'Account', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '1-Nov-2026' },
-  { id: 'rep_4', gameName: 'External 500G', category: 'Product', buyIn: 10.0, sellOut: 28.0, profit: 18.0, date: '1-Nov-2026' },
-  { id: 'rep_5', gameName: 'Controller CM619 White', category: 'Product', buyIn: 11.0, sellOut: 20.0, profit: 9.0, date: '1-Nov-2026' },
-  { id: 'rep_6', gameName: 'FC26', category: 'Account', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '1-Nov-2026' },
-  { id: 'rep_7', gameName: 'Call of Duty: Modern Warfare', category: 'Account', buyIn: 0, sellOut: 15.0, profit: 15.0, date: '1-Nov-2026' },
-  { id: 'rep_8', gameName: 'External 500G', category: 'Product', buyIn: 10.0, sellOut: 28.0, profit: 18.0, date: '2-Nov-2026' },
-  { id: 'rep_9', gameName: 'Red Dead Redemption 2', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '2-Nov-2026' },
-  { id: 'rep_10', gameName: 'Cyberpunk 2077', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '2-Nov-2026' },
-  { id: 'rep_11', gameName: 'Black Myth: Wukong', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '3-Nov-2026' },
-  { id: 'rep_12', gameName: 'Elden Ring', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '4-Nov-2026' },
-  { id: 'rep_13', gameName: 'Controller CM619 Black', category: 'Product', buyIn: 11.0, sellOut: 20.0, profit: 9.0, date: '4-Nov-2026' },
-  { id: 'rep_14', gameName: 'God of War Ragnarok', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '5-Nov-2026' },
-  { id: 'rep_15', gameName: 'External 1TB + Games', category: 'Product', buyIn: 18.0, sellOut: 45.0, profit: 27.0, date: '6-Nov-2026' },
-  { id: 'rep_16', gameName: 'Gaming Headset RGB', category: 'Product', buyIn: 8.0, sellOut: 18.0, profit: 10.0, date: '6-Nov-2026' },
+  { id: 'rep_1', gameName: 'Mount & Blade II: Bannerlord', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '1-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_2', gameName: 'WWE 2k26', category: 'Product', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '1-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_3', gameName: 'FC26', category: 'Account', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '1-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_4', gameName: 'External 500G', category: 'Product', buyIn: 10.0, sellOut: 28.0, profit: 18.0, date: '1-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_5', gameName: 'Controller CM619 White', category: 'Product', buyIn: 11.0, sellOut: 20.0, profit: 9.0, date: '1-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_6', gameName: 'FC26', category: 'Account', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '1-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_7', gameName: 'Call of Duty: Modern Warfare', category: 'Account', buyIn: 0, sellOut: 15.0, profit: 15.0, date: '1-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_8', gameName: 'External 500G', category: 'Product', buyIn: 10.0, sellOut: 28.0, profit: 18.0, date: '2-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_9', gameName: 'Red Dead Redemption 2', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '2-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_10', gameName: 'Cyberpunk 2077', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '2-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_11', gameName: 'Black Myth: Wukong', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '3-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_12', gameName: 'Elden Ring', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '4-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_13', gameName: 'Controller CM619 Black', category: 'Product', buyIn: 11.0, sellOut: 20.0, profit: 9.0, date: '4-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_14', gameName: 'God of War Ragnarok', category: 'Steam offline', buyIn: 0, sellOut: 5.0, profit: 5.0, date: '5-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_15', gameName: 'External 1TB + Games', category: 'Product', buyIn: 18.0, sellOut: 45.0, profit: 27.0, date: '6-Nov-2026', monthKey: '2026-11' },
+  { id: 'rep_16', gameName: 'Gaming Headset RGB', category: 'Product', buyIn: 8.0, sellOut: 18.0, profit: 10.0, date: '6-Nov-2026', monthKey: '2026-11' },
 ];
 
 export const INITIAL_EXPENSES: ExpenseItem[] = [
-  { id: 'exp_1', name: 'Bank', price: 0 },
-  { id: 'exp_2', name: 'MND', price: 0 },
-  { id: 'exp_3', name: 'EDC + EWP', price: 0 },
-  { id: 'exp_4', name: 'Nuch', price: 0 },
-  { id: 'exp_5', name: 'Internet', price: 0 },
+  { id: 'exp_1', name: 'Bank', price: 0, monthKey: '2026-11' },
+  { id: 'exp_2', name: 'MND', price: 0, monthKey: '2026-11' },
+  { id: 'exp_3', name: 'EDC + EWP', price: 0, monthKey: '2026-11' },
+  { id: 'exp_4', name: 'Nuch', price: 0, monthKey: '2026-11' },
+  { id: 'exp_5', name: 'Internet', price: 0, monthKey: '2026-11' },
 ];
 
 // IndexedDB Dual-Layer Storage Engine for unlimited capacity (prevents QuotaExceededError on Netlify & mobile)
@@ -1507,7 +1596,9 @@ export const StorageService = {
 
       // Auto-populate into Daily Report table with POS transaction linkage
       try {
-        const saleDate = formatReportDate(new Date(sale.date));
+        const saleDateObj = new Date(sale.date);
+        const saleDate = formatReportDate(saleDateObj);
+        const saleMonthKey = getReportMonthKeyFromDateObj(saleDateObj);
         const currentReportRows = this.getReportRows();
         const newRows: DailyReportRow[] = sale.items.map((item, idx) => {
           const tagLower = (item.tag || '').toLowerCase();
@@ -1531,6 +1622,7 @@ export const StorageService = {
             sellOut,
             profit,
             date: saleDate,
+            monthKey: saleMonthKey,
             source: 'pos',
             posSaleId: sale.id,
             receiptNo: sale.receiptNo,
@@ -1606,7 +1698,9 @@ export const StorageService = {
       const posRows: DailyReportRow[] = [];
 
       sales.forEach((sale) => {
-        const saleDate = formatReportDate(new Date(sale.date));
+        const saleDateObj = new Date(sale.date);
+        const saleDate = formatReportDate(saleDateObj);
+        const saleMonthKey = getReportMonthKeyFromDateObj(saleDateObj);
         sale.items.forEach((item, idx) => {
           const tagLower = (item.tag || '').toLowerCase();
           let cat: ReportCategory = 'Product';
@@ -1630,6 +1724,7 @@ export const StorageService = {
             sellOut,
             profit,
             date: saleDate,
+            monthKey: saleMonthKey,
             source: 'pos',
             posSaleId: sale.id,
             receiptNo: sale.receiptNo,
@@ -1654,7 +1749,9 @@ export const StorageService = {
     const newRowsToAppend: DailyReportRow[] = [];
     sales.forEach((sale) => {
       if (!existingSaleIds.has(sale.id) && !existingReceiptNos.has(sale.receiptNo)) {
-        const saleDate = formatReportDate(new Date(sale.date));
+        const saleDateObj = new Date(sale.date);
+        const saleDate = formatReportDate(saleDateObj);
+        const saleMonthKey = getReportMonthKeyFromDateObj(saleDateObj);
         sale.items.forEach((item, idx) => {
           const tagLower = (item.tag || '').toLowerCase();
           let cat: ReportCategory = 'Product';
@@ -1678,6 +1775,7 @@ export const StorageService = {
             sellOut,
             profit,
             date: saleDate,
+            monthKey: saleMonthKey,
             source: 'pos',
             posSaleId: sale.id,
             receiptNo: sale.receiptNo,
@@ -1909,6 +2007,72 @@ export const StorageService = {
     })();
   },
 
+  clearManualReportRowsForMonth(monthKey: string): void {
+    this.markReportInitialized();
+    const current = this.getReportRows();
+    const rowsToDelete = current.filter(
+      (r) => r.source !== 'pos' && getReportRowMonthKey(r) === monthKey
+    );
+    const remaining = current.filter(
+      (r) => r.source === 'pos' || getReportRowMonthKey(r) !== monthKey
+    );
+
+    try {
+      localStorage.setItem(STORAGE_KEY_REPORT_ROWS, JSON.stringify(remaining));
+      idbSet(STORAGE_KEY_REPORT_ROWS, remaining).catch(() => {});
+    } catch {}
+
+    isBatchWritingReportRows = true;
+    (async () => {
+      try {
+        const idsToDelete = rowsToDelete.map((r) => r.id);
+        await atomicBatchDelete('reportRows', idsToDelete);
+        const batchItems = remaining.map((r, idx) => ({
+          id: r.id,
+          data: { ...r, sortIndex: idx },
+        }));
+        await atomicBatchSet('reportRows', batchItems);
+      } catch (err) {
+        console.warn('Firestore clearManualReportRowsForMonth atomic batch warning:', err);
+      } finally {
+        setTimeout(() => {
+          isBatchWritingReportRows = false;
+        }, 800);
+      }
+    })();
+  },
+
+  clearAllReportRowsForMonth(monthKey: string): void {
+    this.markReportInitialized();
+    const current = this.getReportRows();
+    const rowsToDelete = current.filter((r) => getReportRowMonthKey(r) === monthKey);
+    const remaining = current.filter((r) => getReportRowMonthKey(r) !== monthKey);
+
+    try {
+      localStorage.setItem(STORAGE_KEY_REPORT_ROWS, JSON.stringify(remaining));
+      idbSet(STORAGE_KEY_REPORT_ROWS, remaining).catch(() => {});
+    } catch {}
+
+    isBatchWritingReportRows = true;
+    (async () => {
+      try {
+        const idsToDelete = rowsToDelete.map((r) => r.id);
+        await atomicBatchDelete('reportRows', idsToDelete);
+        const batchItems = remaining.map((r, idx) => ({
+          id: r.id,
+          data: { ...r, sortIndex: idx },
+        }));
+        await atomicBatchSet('reportRows', batchItems);
+      } catch (err) {
+        console.warn('Firestore clearAllReportRowsForMonth atomic batch warning:', err);
+      } finally {
+        setTimeout(() => {
+          isBatchWritingReportRows = false;
+        }, 800);
+      }
+    })();
+  },
+
   resetReportRowsToDefault(): DailyReportRow[] {
     this.clearAllReportRows();
     INITIAL_REPORT_ROWS.forEach((r, idx) => {
@@ -1926,6 +2090,7 @@ export const StorageService = {
     const newRow: DailyReportRow = {
       ...row,
       id: cleanId,
+      monthKey: getReportRowMonthKey(row),
       profit: (row.sellOut || 0) - (row.buyIn || 0),
     };
     const updated = [newRow, ...rows];
@@ -1944,6 +2109,7 @@ export const StorageService = {
       return {
         ...r,
         id: cleanId,
+        monthKey: getReportRowMonthKey(r),
         buyIn,
         sellOut,
         profit,
@@ -1951,6 +2117,35 @@ export const StorageService = {
       };
     });
     const combined = [...created, ...rows];
+    this.saveReportRows(combined);
+    return created;
+  },
+
+  replaceManualReportRowsForMonth(
+    monthKey: string,
+    newRows: (Omit<DailyReportRow, 'id'> & { id?: string })[]
+  ): DailyReportRow[] {
+    const existing = this.getReportRows();
+    const preserved = existing.filter(
+      (r) => r.source === 'pos' || getReportRowMonthKey(r) !== monthKey
+    );
+    const now = Date.now();
+    const created: DailyReportRow[] = newRows.map((r, idx) => {
+      const buyIn = Number(r.buyIn) || 0;
+      const sellOut = Number(r.sellOut) || 0;
+      const profit = r.profit !== undefined ? Number(r.profit) : sellOut - buyIn;
+      const cleanId = sanitizeFirestoreId(r.id || `rep_${now}_${idx}_${Math.random().toString(36).substring(2, 6)}`);
+      return {
+        ...r,
+        id: cleanId,
+        monthKey: r.monthKey || monthKey,
+        buyIn,
+        sellOut,
+        profit,
+        source: 'manual',
+      };
+    });
+    const combined = [...created, ...preserved];
     this.saveReportRows(combined);
     return created;
   },
@@ -1967,6 +2162,7 @@ export const StorageService = {
       return {
         ...r,
         id: cleanId,
+        monthKey: getReportRowMonthKey(r),
         buyIn,
         sellOut,
         profit,
@@ -1986,7 +2182,19 @@ export const StorageService = {
         const buyIn = updates.buyIn !== undefined ? updates.buyIn : r.buyIn;
         const sellOut = updates.sellOut !== undefined ? updates.sellOut : r.sellOut;
         const profit = sellOut - buyIn;
-        updatedTarget = { ...r, ...updates, buyIn, sellOut, profit };
+        const nextMonthKey =
+          updates.monthKey ||
+          (updates.date && updates.date !== r.date
+            ? parseReportDateToMonthKey(updates.date, r.monthKey || DEFAULT_LEGACY_REPORT_MONTH)
+            : r.monthKey);
+        updatedTarget = {
+          ...r,
+          ...updates,
+          ...(nextMonthKey ? { monthKey: nextMonthKey } : {}),
+          buyIn,
+          sellOut,
+          profit,
+        };
         return updatedTarget;
       }
       return r;
@@ -2197,6 +2405,7 @@ export const StorageService = {
       ...item,
       id: cleanId,
       price: Number(item.price) || 0,
+      monthKey: getExpenseMonthKey(item),
     };
     const sortIndex = expenses.length;
     const updated = [...expenses, newItem];
@@ -2217,6 +2426,43 @@ export const StorageService = {
     });
 
     return newItem;
+  },
+
+  copyExpensesToMonth(
+    sourceMonthKey: string,
+    targetMonthKey: string,
+    zeroPrices: boolean = true
+  ): ExpenseItem[] {
+    this.markExpensesInitialized();
+    const expenses = this.getExpenses();
+    const sourceItems = expenses.filter((e) => getExpenseMonthKey(e) === sourceMonthKey);
+    const templateItems = sourceItems.length > 0 ? sourceItems : INITIAL_EXPENSES;
+    const now = Date.now();
+
+    const created: ExpenseItem[] = templateItems.map((e, idx) => ({
+      id: sanitizeFirestoreId(`exp_${targetMonthKey.replace('-', '')}_${now}_${idx}_${Math.random().toString(36).substring(2, 5)}`),
+      name: e.name,
+      price: zeroPrices ? 0 : Number(e.price) || 0,
+      monthKey: targetMonthKey,
+    }));
+
+    const startIdx = expenses.length;
+    const updated = [...expenses, ...created];
+
+    try {
+      localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(updated));
+      idbSet(STORAGE_KEY_EXPENSES, updated).catch(() => {});
+    } catch {}
+
+    const batchItems = created.map((e, idx) => ({
+      id: e.id,
+      data: { ...e, sortIndex: startIdx + idx },
+    }));
+    atomicBatchSet('expenses', batchItems).catch((err) => {
+      console.warn('Firestore copyExpensesToMonth batch warning:', err);
+    });
+
+    return created;
   },
 
   updateExpense(id: string, updates: Partial<ExpenseItem>): void {
@@ -2356,7 +2602,11 @@ export const StorageService = {
         docRef,
         (snapshot) => {
           if (snapshot.exists()) {
-            const merged = normalizeReportSavings(snapshot.data());
+            const rawData = snapshot.data();
+            const merged = normalizeReportSavings(rawData);
+            if (rawData?.baseMonthKey === '2026-12') {
+              setDoc(docRef, cleanFirestoreDoc(merged), { merge: true }).catch(() => {});
+            }
             try {
               localStorage.setItem(STORAGE_KEY_REPORT_SAVINGS, JSON.stringify(merged));
               idbSet(STORAGE_KEY_REPORT_SAVINGS, merged).catch(() => {});

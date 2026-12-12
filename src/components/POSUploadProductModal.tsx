@@ -3,6 +3,7 @@ import { Game, SteamSpecData } from '../types/game';
 import { compressImageFile, compressDataUrl, blobToCompressedDataUrl } from '../utils/imageUtils';
 import { extractSteamAppId, fetchSteamSpec } from '../services/steamService';
 import { RichDescriptionEditor } from './RichDescription';
+import { parseVideoEmbedSource } from './TelegramPostEmbed';
 
 interface POSUploadProductModalProps {
   isOpen: boolean;
@@ -82,6 +83,7 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
   const [isDigital, setIsDigital] = useState(editingProduct?.stock === undefined);
   const [description, setDescription] = useState(editingProduct?.description || '');
   const [link, setLink] = useState(editingProduct?.link || '');
+  const [telegramPostUrl, setTelegramPostUrl] = useState(editingProduct?.telegramPostUrl || '');
   const [steamAutoLink, setSteamAutoLink] = useState(
     editingProduct?.link && extractSteamAppId(editingProduct.link) ? editingProduct.link : ''
   );
@@ -102,8 +104,10 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
   } | null>(null);
   const [imgError, setImgError] = useState(false);
   const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const lastAutoFetchedAppIdRef = useRef<number | null>(null);
 
@@ -135,6 +139,7 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
       editingProduct?.steamSpec || extractSteamAppId(initialLink)
     );
     setLink(initialLink);
+    setTelegramPostUrl(editingProduct?.telegramPostUrl || '');
     setSteamAutoLink(extractSteamAppId(initialLink) ? initialLink : '');
     setSteamGenres(editingProduct?.steamSpec?.genres || []);
     setFetchedSteamSpec(editingProduct?.steamSpec);
@@ -450,6 +455,7 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
       stock: isDigital ? undefined : parseInt(stock, 10) || 0,
       description: description.trim() || undefined,
       link: link.trim() || undefined,
+      telegramPostUrl: telegramPostUrl.trim() || undefined,
       steamSpec: linkToSteam ? fetchedSteamSpec : undefined,
       skipSteamLink: !linkToSteam,
       createdAt: editingProduct?.createdAt || new Date().toISOString(),
@@ -457,6 +463,42 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
 
     onSaveProduct(productData);
     onClose();
+  };
+
+  const handleVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('video/') && !/\.(mp4|webm|mov|m4v|ogg)$/i.test(file.name)) {
+      setValidationError('សូមជ្រើសរើសឯកសារវីដេអូ (MP4, WebM, MOV, M4V)');
+      return;
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      setValidationError('ទំហំវីដេអូធំពេក (Max 50MB)');
+      return;
+    }
+
+    setIsUploadingVideo(true);
+    setValidationError(null);
+    try {
+      const response = await fetch('/api/upload-cover-media', {
+        method: 'POST',
+        headers: {
+          'Content-Type': file.type || 'video/mp4',
+          'x-file-name': encodeURIComponent(file.name),
+        },
+        body: file,
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.url) {
+        throw new Error(payload?.error || 'Upload failed');
+      }
+      setTelegramPostUrl(payload.url);
+    } catch (err) {
+      setValidationError(err instanceof Error ? err.message : 'Failed to upload video.');
+    } finally {
+      setIsUploadingVideo(false);
+    }
   };
 
   return (
@@ -1176,6 +1218,85 @@ export const POSUploadProductModal: React.FC<POSUploadProductModalProps> = ({
                     placeholder="Official Store / Steam / Telegram Download Link (Optional)"
                     className="w-full bg-[#131b2e] text-xs text-white placeholder-gray-500 rounded-xl px-3 py-1.5 border border-purple-500/20 focus:border-cyan-400 outline-none mb-2"
                   />
+
+                  <div className="mb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                      <label className="text-[11px] font-semibold text-sky-300 uppercase flex items-center gap-1.5">
+                        <i className="fa-solid fa-circle-play text-xs"></i>
+                        <span>Video Embed (YouTube / MP4 / Drive / Telegram)</span>
+                      </label>
+                      {(() => {
+                        const parsed = parseVideoEmbedSource(telegramPostUrl, { allowGoogleDrive: true });
+                        if (!telegramPostUrl.trim()) return null;
+                        if (parsed?.kind === 'youtube') {
+                          return (
+                            <span className="text-[10px] font-semibold text-emerald-300">
+                              ✓ YouTube Player Ready
+                            </span>
+                          );
+                        }
+                        if (parsed?.kind === 'gdrive') {
+                          return (
+                            <span className="text-[10px] font-semibold text-emerald-300">
+                              ✓ Google Drive Player Ready
+                            </span>
+                          );
+                        }
+                        if (parsed?.kind === 'direct_video') {
+                          return (
+                            <span className="text-[10px] font-semibold text-emerald-300">
+                              ✓ {parsed.label} Ready
+                            </span>
+                          );
+                        }
+                        if (parsed?.kind === 'telegram' && !parsed.telegram.isPrivateChannel) {
+                          return (
+                            <span className="text-[10px] font-semibold text-cyan-300">
+                              ✓ Telegram @{parsed.telegram.channel}/{parsed.telegram.postId} (&lt;20MB plays inline)
+                            </span>
+                          );
+                        }
+                        if (parsed?.kind === 'telegram' && parsed.telegram.isPrivateChannel) {
+                          return (
+                            <span className="text-[10px] font-semibold text-amber-300">
+                              Private t.me/c link (open only)
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="text-[10px] font-semibold text-rose-300">
+                            Paste YouTube, Drive, MP4, or t.me link
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={telegramPostUrl}
+                        onChange={(e) => setTelegramPostUrl(e.target.value)}
+                        placeholder="YouTube URL, Drive Video, /uploads/...mp4, ឬ https://t.me/channel/123"
+                        className="flex-1 min-w-0 bg-[#131b2e] text-xs text-white placeholder-gray-500 rounded-xl px-3 py-1.5 border border-sky-500/30 focus:border-sky-400 outline-none"
+                      />
+                      <input
+                        ref={videoInputRef}
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/*"
+                        onChange={handleVideoFileUpload}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={isUploadingVideo}
+                        onClick={() => videoInputRef.current?.click()}
+                        className="shrink-0 px-3 py-1.5 rounded-xl bg-sky-600/25 hover:bg-sky-500/40 disabled:opacity-50 border border-sky-400/45 text-sky-200 hover:text-white text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                        title="Upload MP4 / WebM video directly from your computer (Max 50MB)"
+                      >
+                        <i className={`fa-solid ${isUploadingVideo ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'} text-xs`}></i>
+                        <span>{isUploadingVideo ? 'Uploading...' : 'Upload Video'}</span>
+                      </button>
+                    </div>
+                  </div>
 
                   <RichDescriptionEditor
                     value={description}

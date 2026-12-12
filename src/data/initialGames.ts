@@ -1,4 +1,5 @@
 import { Game } from "../types/game";
+import gta6FreeCover from "../assets/images/external_gta6_cover_1795071854027.jpg";
 
 export const INITIAL_STEAM_GAMES: Game[] = [
   {
@@ -3147,8 +3148,24 @@ export const INITIAL_PRODUCTS: Game[] = [
   }
 ];
 
+export const INITIAL_FREE_GAME_CATALOG: Game[] = [
+  {
+    id: "free_gta6_test",
+    name: "GTA 6",
+    tag: "Free Game",
+    img: gta6FreeCover,
+    genre: "Action Adventure",
+    price: 0,
+    skipSteamLink: true,
+    telegramPostUrl: "https://t.me/telegram/444",
+    description:
+      "សាកល្បង Telegram Post Video Embed សម្រាប់ GTA 6! ចុចបើកដើម្បីមើលវីដេអូពី Telegram ឬចូល Admin ដើម្បីដូរ Link Telegram ផ្ទាល់ខ្លួនរបស់អ្នក។",
+  },
+];
+
 export const ALL_INITIAL_GAMES: Game[] = [
   ...INITIAL_STEAM_GAMES,
   ...INITIAL_FREE_GAMES,
+  ...INITIAL_FREE_GAME_CATALOG,
   ...INITIAL_PRODUCTS,
 ];

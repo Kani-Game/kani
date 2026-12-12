@@ -30,6 +30,7 @@ export interface Game {
   img: string;
   genre: string;
   link?: string;
+  telegramPostUrl?: string; // Optional public Telegram post URL (t.me/channel/123) for video embed
   description?: string;
   createdAt?: string;
   price?: number; // Price in USD ($), e.g. 2.50, 0 for free
@@ -85,6 +86,7 @@ export interface DailyReportRow {
   sellOut: number; // Selling price
   profit: number; // sellOut - buyIn
   date: string; // e.g. "1-Nov-2026"
+  monthKey?: string; // e.g. "2026-11" or "2026-12" - binds row to a dedicated monthly sheet tab
   source?: 'pos' | 'manual';
   posSaleId?: string;
   receiptNo?: string;
@@ -95,6 +97,7 @@ export interface ExpenseItem {
   id: string;
   name: string;
   price: number;
+  monthKey?: string; // e.g. "2026-11" or "2026-12" - binds expense item to a dedicated monthly sheet tab
 }
 
 export interface MonthlyTransferEntry {

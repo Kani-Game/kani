@@ -13,6 +13,7 @@ import { blobToCompressedDataUrl, compressDataUrl, compressImageFile } from '../
 import { SteamOnlineSyncModal, SteamSyncModalState, SteamSyncFeedItem } from './SteamOnlineSyncModal';
 import { MissingSteamSpecsModal } from './MissingSteamSpecsModal';
 import { RichDescriptionEditor, renderRichDescription, stripMarkdownLinksForTitle } from './RichDescription';
+import { parseVideoEmbedSource } from './TelegramPostEmbed';
 
 interface AdminDashboardProps {
   games: Game[];
@@ -91,6 +92,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [formGenre, setFormGenre] = useState('Action RPG');
   const [formImg, setFormImg] = useState('');
   const [formLink, setFormLink] = useState('');
+  const [formTelegramPostUrl, setFormTelegramPostUrl] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formPrice, setFormPrice] = useState('');
   const [formCostPrice, setFormCostPrice] = useState('0');
@@ -107,6 +109,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     text: string;
   } | null>(null);
   const lastEditSteamAppIdRef = useRef<number | null>(null);
+  const editVideoInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingEditVideo, setIsUploadingEditVideo] = useState(false);
   const [specInspectGame, setSpecInspectGame] = useState<Game | null>(null);
   const [isMissingSpecsModalOpen, setIsMissingSpecsModalOpen] = useState(false);
   const [specSyncProgress, setSpecSyncProgress] = useState<{
@@ -380,6 +384,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setFormGenre(game.genre);
     setFormImg(game.img);
     setFormLink(game.link || '');
+    setFormTelegramPostUrl(game.telegramPostUrl || '');
     setFormDesc(game.description || '');
     setFormPrice(game.price !== undefined ? game.price.toString() : '');
     setFormCostPrice(game.costPrice !== undefined ? game.costPrice.toString() : '0');
@@ -400,6 +405,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setFormName('');
     setFormImg('');
     setFormLink('');
+    setFormTelegramPostUrl('');
     setFormDesc('');
     setFormPrice('');
     setFormCostPrice('0');
@@ -514,6 +520,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleEditVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('video/') && !/\.(mp4|webm|mov|m4v|ogg)$/i.test(file.name)) {
+      onShowToast('សូមជ្រើសរើសឯកសារវីដេអូ (MP4, WebM, MOV, M4V)', 'error');
+      return;
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      onShowToast('ទំហំវីដេអូធំពេក (Max 50MB)', 'error');
+      return;
+    }
+
+    setIsUploadingEditVideo(true);
+    try {
+      const response = await fetch('/api/upload-cover-media', {
+        method: 'POST',
+        headers: {
+          'Content-Type': file.type || 'video/mp4',
+          'x-file-name': encodeURIComponent(file.name),
+        },
+        body: file,
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.url) {
+        throw new Error(payload?.error || 'Upload failed');
+      }
+      setFormTelegramPostUrl(payload.url);
+      onShowToast('បាន Upload វីដេអូរួចរាល់! ចុច Save Changes ដើម្បីរក្សាទុក។');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to upload video';
+      onShowToast(`Upload វីដេអូមិនបានសម្រេច: ${msg}`, 'error');
+    } finally {
+      setIsUploadingEditVideo(false);
+    }
+  };
+
   const handleSubmitSingleGame = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim()) {
@@ -554,6 +597,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         genre: formGenre.trim(),
         img: safeImg,
         link: formLink.trim() || undefined,
+        telegramPostUrl: formTelegramPostUrl.trim() || undefined,
         description: formDesc.trim() || undefined,
         steamSpec: formSkipSteamLink ? undefined : editSteamSpec,
         skipSteamLink: formSkipSteamLink,
@@ -570,6 +614,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         genre: formGenre.trim(),
         img: safeImg,
         link: formLink.trim() || undefined,
+        telegramPostUrl: formTelegramPostUrl.trim() || undefined,
         description: formDesc.trim() || undefined,
         steamSpec: formSkipSteamLink ? undefined : editSteamSpec,
         skipSteamLink: formSkipSteamLink,
@@ -2506,6 +2551,85 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     placeholder="https://..."
                     className="w-full bg-[#131b2e] text-xs text-gray-200 rounded-xl px-3 py-2 border border-purple-900/50 focus:border-cyan-400 outline-none"
                   />
+                </div>
+
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <label className="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
+                      <i className="fa-solid fa-circle-play text-xs"></i>
+                      <span>VIDEO EMBED URL (YOUTUBE / MP4 / DRIVE / TELEGRAM)</span>
+                    </label>
+                    {(() => {
+                      const parsed = parseVideoEmbedSource(formTelegramPostUrl, { allowGoogleDrive: true });
+                      if (!formTelegramPostUrl.trim()) return null;
+                      if (parsed?.kind === 'youtube') {
+                        return (
+                          <span className="text-[10px] font-semibold text-emerald-300">
+                            ✓ YouTube Player Ready
+                          </span>
+                        );
+                      }
+                      if (parsed?.kind === 'gdrive') {
+                        return (
+                          <span className="text-[10px] font-semibold text-emerald-300">
+                            ✓ Google Drive Player Ready
+                          </span>
+                        );
+                      }
+                      if (parsed?.kind === 'direct_video') {
+                        return (
+                          <span className="text-[10px] font-semibold text-emerald-300">
+                            ✓ {parsed.label} Ready
+                          </span>
+                        );
+                      }
+                      if (parsed?.kind === 'telegram' && !parsed.telegram.isPrivateChannel) {
+                        return (
+                          <span className="text-[10px] font-semibold text-cyan-300">
+                            ✓ Telegram @{parsed.telegram.channel}/{parsed.telegram.postId} (&lt;20MB plays inline)
+                          </span>
+                        );
+                      }
+                      if (parsed?.kind === 'telegram' && parsed.telegram.isPrivateChannel) {
+                        return (
+                          <span className="text-[10px] font-semibold text-amber-300">
+                            Private t.me/c link (open only)
+                          </span>
+                        );
+                      }
+                      return (
+                        <span className="text-[10px] font-semibold text-rose-300">
+                          Paste YouTube, Drive, MP4, or t.me link
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={formTelegramPostUrl}
+                      onChange={(e) => setFormTelegramPostUrl(e.target.value)}
+                      placeholder="YouTube URL, Drive Video, /uploads/...mp4, or https://t.me/channel/123"
+                      className="flex-1 min-w-0 bg-[#131b2e] text-xs text-gray-200 rounded-xl px-3 py-2 border border-sky-500/30 focus:border-sky-400 outline-none"
+                    />
+                    <input
+                      ref={editVideoInputRef}
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/*"
+                      onChange={handleEditVideoUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={isUploadingEditVideo}
+                      onClick={() => editVideoInputRef.current?.click()}
+                      className="shrink-0 px-3 py-2 rounded-xl bg-sky-600/25 hover:bg-sky-500/40 disabled:opacity-50 border border-sky-400/45 text-sky-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                      title="Upload MP4 / WebM video directly from your computer (Max 50MB)"
+                    >
+                      <i className={`fa-solid ${isUploadingEditVideo ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'} text-xs`}></i>
+                      <span>{isUploadingEditVideo ? 'Uploading...' : 'Upload Video'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div>

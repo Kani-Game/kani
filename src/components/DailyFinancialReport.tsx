@@ -1,6 +1,16 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { DailyReportRow, ExpenseItem, ReportCategory, POSSaleRecord, ReportSavingsConfig } from '../types/game';
-import { StorageService, formatReportDate, DEFAULT_REPORT_SAVINGS, getMonthlySavingsSummary } from '../services/storageService';
+import {
+  StorageService,
+  formatReportDate,
+  DEFAULT_REPORT_SAVINGS,
+  DEFAULT_BASE_SAVINGS_MONTH,
+  getMonthlySavingsSummary,
+  getReportMonthKey,
+  getReportRowMonthKey,
+  getExpenseMonthKey,
+  parseReportDateToMonthKey,
+} from '../services/storageService';
 
 export type FinancialTextSize = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -61,18 +71,33 @@ function isLikelyDate(str: string): boolean {
   return /[-/.]|[a-zA-Z]{3}/.test(s) && /\d/.test(s);
 }
 
-function normalizeDate(str: string, fallback: string): string {
+function normalizeDate(
+  str: string,
+  fallback: string,
+  preferredMonthOneBased?: number
+): string {
   if (!str) return fallback;
   const s = str.trim();
   if (/^\d{1,2}-[A-Za-z]{3}-\d{4}$/.test(s)) {
     return s;
   }
-  const parsed = new Date(s);
-  if (!isNaN(parsed.getTime())) {
-    return formatReportDate(parsed);
+
+  // Handle D-MMM-YY or D MMM YYYY cleanly
+  const namedMatch = s.match(/^(\d{1,2})[-\s/.]([A-Za-z]{3,})[-\s/.](\d{2,4})$/);
+  if (namedMatch) {
+    const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+    const mIdx = months.indexOf(namedMatch[2].slice(0, 3).toLowerCase());
+    if (mIdx >= 0) {
+      const day = parseInt(namedMatch[1], 10);
+      const rawY = parseInt(namedMatch[3], 10);
+      const year = rawY < 100 ? 2000 + rawY : rawY;
+      const dObj = new Date(year, mIdx, day);
+      if (!isNaN(dObj.getTime())) return formatReportDate(dObj);
+    }
   }
+
   const parts = s.split(/[-/.]/);
-  if (parts.length === 3) {
+  if (parts.length === 3 && parts.every((p) => /^\d+$/.test(p.trim()))) {
     if (parts[0].length === 4) {
       const y = parseInt(parts[0], 10);
       const m = parseInt(parts[1], 10) - 1;
@@ -80,13 +105,35 @@ function normalizeDate(str: string, fallback: string): string {
       const dObj = new Date(y, m, d);
       if (!isNaN(dObj.getTime())) return formatReportDate(dObj);
     }
-    const d = parseInt(parts[0], 10);
-    const m = parseInt(parts[1], 10) - 1;
-    const y = parseInt(parts[2], 10);
-    if (!isNaN(d) && !isNaN(m) && !isNaN(y)) {
-      const dObj = new Date(y < 100 ? 2000 + y : y, m, d);
+    const p1 = parseInt(parts[0], 10);
+    const p2 = parseInt(parts[1], 10);
+    const rawY = parseInt(parts[2], 10);
+    const fullY = rawY < 100 ? 2000 + rawY : rawY;
+
+    let day = p1;
+    let month = p2;
+    if (p2 > 12 && p1 <= 12) {
+      month = p1;
+      day = p2;
+    } else if (p1 <= 12 && p2 <= 12 && preferredMonthOneBased) {
+      if (p2 === preferredMonthOneBased) {
+        day = p1;
+        month = p2;
+      } else if (p1 === preferredMonthOneBased) {
+        month = p1;
+        day = p2;
+      }
+    }
+
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+      const dObj = new Date(fullY, month - 1, day);
       if (!isNaN(dObj.getTime())) return formatReportDate(dObj);
     }
+  }
+
+  const parsed = new Date(s);
+  if (!isNaN(parsed.getTime())) {
+    return formatReportDate(parsed);
   }
   return s || fallback;
 }
@@ -94,7 +141,8 @@ function normalizeDate(str: string, fallback: string): string {
 export function parseGoogleSheetsData(
   text: string,
   defaultCategory: ReportCategory = 'Steam offline',
-  defaultDate: string
+  defaultDate: string,
+  preferredMonthOneBased?: number
 ): { rows: ParsedSheetRow[]; hasHeader: boolean; headerText?: string } {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
   if (lines.length === 0) return { rows: [], hasHeader: false };
@@ -140,14 +188,14 @@ export function parseGoogleSheetsData(
       const p = cleanPrice(cols[4]);
       profit = !isNaN(p) && cols[4].trim() !== '' ? p : sellOut - buyIn;
       if (cols[5]?.trim()) {
-        dateStr = normalizeDate(cols[5].trim(), defaultDate);
+        dateStr = normalizeDate(cols[5].trim(), defaultDate, preferredMonthOneBased);
       }
     } else if (cols.length === 5) {
       category = detectCategory(cols[1], defaultCategory);
       buyIn = cleanPrice(cols[2]);
       sellOut = cleanPrice(cols[3]);
       if (isLikelyDate(cols[4])) {
-        dateStr = normalizeDate(cols[4].trim(), defaultDate);
+        dateStr = normalizeDate(cols[4].trim(), defaultDate, preferredMonthOneBased);
         profit = sellOut - buyIn;
       } else {
         profit = cleanPrice(cols[4]);
@@ -161,7 +209,7 @@ export function parseGoogleSheetsData(
         buyIn = cleanPrice(cols[1]);
         sellOut = cleanPrice(cols[2]);
         if (cols[3]?.trim()) {
-          dateStr = normalizeDate(cols[3].trim(), defaultDate);
+          dateStr = normalizeDate(cols[3].trim(), defaultDate, preferredMonthOneBased);
         }
       }
       profit = sellOut - buyIn;
@@ -321,6 +369,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
   const [pasteRawText, setPasteRawText] = useState('');
   const [pasteImportMode, setPasteImportMode] = useState<'append' | 'replace'>('append');
   const [pasteDefaultCategory, setPasteDefaultCategory] = useState<ReportCategory>('Steam offline');
+  const [pasteLockToActiveSheet, setPasteLockToActiveSheet] = useState(true);
 
   // 4 Text Sizes state (sm = Small 11px, md = Normal 13px, lg = Large 15px, xl = Extra Large 17px)
   const [textSize, setTextSize] = useState<FinancialTextSize>(() =>
@@ -431,12 +480,92 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
     'July', 'August', 'September', 'October', 'November', 'December',
   ];
 
+  // Active Google Sheet Month Key ("YYYY-MM") & Sheet Default Date
+  const activeMonthKey = useMemo(
+    () => getReportMonthKey(selectedYear, selectedMonth),
+    [selectedYear, selectedMonth]
+  );
+
+  const prevMonthInfo = useMemo(() => {
+    const prevDate = new Date(selectedYear, selectedMonth - 1, 1);
+    const pYear = prevDate.getFullYear();
+    const pMonth = prevDate.getMonth();
+    return {
+      monthKey: getReportMonthKey(pYear, pMonth),
+      label: `${monthNames[pMonth]} ${pYear}`,
+    };
+  }, [selectedYear, selectedMonth]);
+
+  // Keep Add Row modal default date aligned with currently active sheet
+  useEffect(() => {
+    const now = new Date();
+    if (now.getFullYear() === selectedYear && now.getMonth() === selectedMonth) {
+      setNewDate(formatReportDate(now));
+    } else {
+      setNewDate(formatReportDate(new Date(selectedYear, selectedMonth, 1)));
+    }
+    setEditingRowId(null);
+    setEditForm({});
+  }, [selectedYear, selectedMonth]);
+
+  // Build Google Sheets-style monthly tabs list across all recorded months
+  const sheetTabs = useMemo(() => {
+    const keySet = new Set<string>(['2026-11', '2026-12', activeMonthKey]);
+    const rowCountMap = new Map<string, number>();
+
+    rows.forEach((r) => {
+      const k = getReportRowMonthKey(r);
+      keySet.add(k);
+      rowCountMap.set(k, (rowCountMap.get(k) || 0) + 1);
+    });
+    expenses.forEach((e) => {
+      keySet.add(getExpenseMonthKey(e));
+    });
+    Object.keys(savings.monthlyTransfers || {}).forEach((k) => {
+      if (/^\d{4}-\d{2}$/.test(k)) keySet.add(k);
+    });
+
+    return Array.from(keySet)
+      .sort()
+      .map((key) => {
+        const [yStr, mStr] = key.split('-');
+        const year = parseInt(yStr, 10);
+        const monthIndex = Math.max(0, Math.min(11, parseInt(mStr, 10) - 1));
+        return {
+          key,
+          year,
+          monthIndex,
+          label: `${monthNames[monthIndex]} ${year}`,
+          fullLabel: `${fullMonthNames[monthIndex]} ${year}`,
+          rowCount: rowCountMap.get(key) || 0,
+        };
+      });
+  }, [rows, expenses, savings.monthlyTransfers, activeMonthKey]);
+
+  const handleSelectSheetTab = (year: number, monthIndex: number) => {
+    setSelectedYear(year);
+    setSelectedMonth(monthIndex);
+  };
+
+  const handleOpenNextMonthSheet = () => {
+    const lastTab = sheetTabs[sheetTabs.length - 1];
+    const baseYear = lastTab ? lastTab.year : selectedYear;
+    const baseMonth = lastTab ? lastTab.monthIndex : selectedMonth;
+    const nextDate = new Date(baseYear, baseMonth + 1, 1);
+    const nYear = nextDate.getFullYear();
+    const nMonth = nextDate.getMonth();
+    setSelectedYear(nYear);
+    setSelectedMonth(nMonth);
+    onShowToast?.(`📄 បានបើក Sheet ខែថ្មី: ${fullMonthNames[nMonth]} ${nYear}`, 'info');
+  };
+
   // Parse Google Sheets data in real time
   const parsedSheetsData = useMemo(() => {
     return parseGoogleSheetsData(
       pasteRawText,
       pasteDefaultCategory,
-      formatReportDate(new Date(selectedYear, selectedMonth, 1))
+      formatReportDate(new Date(selectedYear, selectedMonth, 1)),
+      selectedMonth + 1
     );
   }, [pasteRawText, pasteDefaultCategory, selectedYear, selectedMonth]);
 
@@ -552,40 +681,49 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
     };
   }, []);
 
-  // ================= CALCULATIONS (EXACT FORMULAS) =================
+  // ================= SHEET ISOLATION (CURRENT MONTH ONLY) =================
+  const monthRows = useMemo(() => {
+    return rows.filter((r) => getReportRowMonthKey(r) === activeMonthKey);
+  }, [rows, activeMonthKey]);
+
+  const monthExpenses = useMemo(() => {
+    return expenses.filter((e) => getExpenseMonthKey(e) === activeMonthKey);
+  }, [expenses, activeMonthKey]);
+
+  // ================= CALCULATIONS (EXACT FORMULAS PER ACTIVE SHEET) =================
   // 1. Total Cost: =SUMIFS(C:C, B:B, V1), where V1 = "Product"
   const totalCost = useMemo(() => {
-    return rows
+    return monthRows
       .filter((r) => r.category.trim().toLowerCase() === 'product')
       .reduce((sum, r) => sum + (Number(r.buyIn) || 0), 0);
-  }, [rows]);
+  }, [monthRows]);
 
   // 2. Total Price: =SUMIFS(E:E, B:B, W1) + SUMIFS(D:D, B:B, V1), W1="Steam offline", V1="Product"
   const totalPrice = useMemo(() => {
-    const steamOfflineProfit = rows
+    const steamOfflineProfit = monthRows
       .filter((r) => r.category.trim().toLowerCase().includes('steam'))
       .reduce((sum, r) => sum + (Number(r.profit) || 0), 0);
 
-    const productSellOut = rows
+    const productSellOut = monthRows
       .filter((r) => r.category.trim().toLowerCase() === 'product')
       .reduce((sum, r) => sum + (Number(r.sellOut) || 0), 0);
 
-    const accountProfit = rows
+    const accountProfit = monthRows
       .filter((r) => r.category.trim().toLowerCase().includes('account'))
       .reduce((sum, r) => sum + (Number(r.profit) || 0), 0);
 
     return steamOfflineProfit + productSellOut + accountProfit;
-  }, [rows]);
+  }, [monthRows]);
 
   // 3. Total Profit: =SUM(E:E)
   const totalProfit = useMemo(() => {
-    return rows.reduce((sum, r) => sum + (Number(r.profit) || 0), 0);
-  }, [rows]);
+    return monthRows.reduce((sum, r) => sum + (Number(r.profit) || 0), 0);
+  }, [monthRows]);
 
   // 4. Total Expense: =SUM(R:R)
   const totalExpense = useMemo(() => {
-    return expenses.reduce((sum, e) => sum + (Number(e.price) || 0), 0);
-  }, [expenses]);
+    return monthExpenses.reduce((sum, e) => sum + (Number(e.price) || 0), 0);
+  }, [monthExpenses]);
 
   // 5. Total Profit After Expense: =U3 - U5 (or Total Price / Profit - Expense)
   const totalProfitAfterExpense = useMemo(() => {
@@ -634,13 +772,13 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
     const curMonthStr = monthNames[selectedMonth];
     for (let d = 1; d <= daysInMonth; d++) {
       const dateKey = `${d}-${curMonthStr}-${selectedYear}`;
-      const daySum = rows
+      const daySum = monthRows
         .filter((r) => r.date.trim().toLowerCase() === dateKey.toLowerCase())
         .reduce((sum, r) => sum + (Number(r.profit) || 0), 0);
       map[dateKey] = daySum;
     }
     return map;
-  }, [rows, selectedYear, selectedMonth, daysInMonth]);
+  }, [monthRows, selectedYear, selectedMonth, daysInMonth]);
 
   // Calendar Weeks Chunk (7 days per row)
   const calendarWeeks = useMemo(() => {
@@ -664,9 +802,9 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
     return weeks;
   }, [dailyProfitMap, selectedMonth, selectedYear, daysInMonth]);
 
-  // Filtered displayed rows
+  // Filtered displayed rows (strictly within activeMonthKey)
   const displayedRows = useMemo(() => {
-    return rows.filter((r) => {
+    return monthRows.filter((r) => {
       // Source filter
       if (filterSource === 'pos' && r.source !== 'pos') return false;
       if (filterSource === 'manual' && r.source === 'pos') return false;
@@ -687,11 +825,11 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
       }
       return true;
     });
-  }, [rows, filterSource, categoryFilter, searchQuery]);
+  }, [monthRows, filterSource, categoryFilter, searchQuery]);
 
-  // Count POS vs Manual
-  const posRowCount = useMemo(() => rows.filter((r) => r.source === 'pos').length, [rows]);
-  const manualRowCount = useMemo(() => rows.filter((r) => r.source !== 'pos').length, [rows]);
+  // Count POS vs Manual (strictly within activeMonthKey)
+  const posRowCount = useMemo(() => monthRows.filter((r) => r.source === 'pos').length, [monthRows]);
+  const manualRowCount = useMemo(() => monthRows.filter((r) => r.source !== 'pos').length, [monthRows]);
 
   // ================= POS SYNC ACTIONS =================
   const handleSyncPos = (mode: 'merge' | 'rebuild_all' = 'merge') => {
@@ -745,24 +883,37 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
   };
 
   const handleClearManualRows = async () => {
-    if (!window.confirm(`តើអ្នកពិតជាចង់លុបទិន្នន័យ Manual ទាំង ${manualRowCount} មែនទេ? (វានឹងមិនលេចឡើងមកវិញទេ)`)) {
+    if (
+      !window.confirm(
+        `តើអ្នកពិតជាចង់លុបទិន្នន័យ Manual ក្នុង Sheet ខែ ${fullMonthNames[selectedMonth]} ${selectedYear} ទាំង ${manualRowCount} មែនទេ? (ទិន្នន័យខែផ្សេងៗនឹងត្រូវបានរក្សាទុកដដែល)`
+      )
+    ) {
       return;
     }
     pushUndoSnapshot(rows);
-    await StorageService.clearManualReportRows();
-    const posOnly = StorageService.getReportRows();
-    setRows(posOnly);
-    onShowToast?.(`បានលុបទិន្នន័យ Manual ទាំង ${manualRowCount} រួចរាល់! វានឹងមិនលេចឡើងមកវិញទេ`, 'success');
+    StorageService.clearManualReportRowsForMonth(activeMonthKey);
+    setRows(StorageService.getReportRows());
+    onShowToast?.(
+      `បានលុបទិន្នន័យ Manual ខែ ${monthNames[selectedMonth]} ${selectedYear} ទាំង ${manualRowCount} រួចរាល់!`,
+      'success'
+    );
   };
 
   const handleClearAllRows = async () => {
-    if (!window.confirm('តើអ្នកពិតជាចង់លុបទិន្នន័យទាំងអស់ក្នុង Report នេះមែនទេ? (វានឹងមិនលេចឡើងមកវិញទេ)')) {
+    if (
+      !window.confirm(
+        `តើអ្នកពិតជាចង់លុបទិន្នន័យទាំងអស់ក្នុង Sheet ខែ ${fullMonthNames[selectedMonth]} ${selectedYear} មែនទេ? (ទិន្នន័យខែផ្សេងៗនឹងត្រូវបានរក្សាទុកដដែល)`
+      )
+    ) {
       return;
     }
     pushUndoSnapshot(rows);
-    await StorageService.clearAllReportRows();
-    setRows([]);
-    onShowToast?.('បានលុបទិន្នន័យទាំងអស់រួចរាល់! វានឹងមិនលេចឡើងមកវិញទេ', 'success');
+    StorageService.clearAllReportRowsForMonth(activeMonthKey);
+    setRows(StorageService.getReportRows());
+    onShowToast?.(
+      `បានលុបទិន្នន័យទាំងអស់ក្នុង Sheet ខែ ${monthNames[selectedMonth]} ${selectedYear} រួចរាល់!`,
+      'success'
+    );
   };
 
   const handleCreateRow = (e: React.FormEvent) => {
@@ -780,6 +931,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
       sellOut,
       profit: sellOut - buyIn,
       date: newDate,
+      monthKey: parseReportDateToMonthKey(newDate, activeMonthKey),
       source: 'manual',
     });
 
@@ -788,7 +940,10 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
     setNewBuyIn('0');
     setNewSellOut('5.00');
     setIsAddingRow(false);
-    onShowToast?.(`បានបញ្ចូល ${created.gameName} ទៅក្នុង Report ជោគជ័យ!`, 'success');
+    onShowToast?.(
+      `បានបញ្ចូល ${created.gameName} ទៅក្នុង Sheet ${monthNames[selectedMonth]} ${selectedYear} ជោគជ័យ!`,
+      'success'
+    );
   };
 
   // ================= EXPENSE ACTIONS =================
@@ -878,12 +1033,32 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
     e.preventDefault();
     if (!newExpenseName.trim()) return;
     const p = parseFloat(newExpensePrice) || 0;
-    StorageService.addExpense({ name: newExpenseName.trim(), price: p });
+    StorageService.addExpense({
+      name: newExpenseName.trim(),
+      price: p,
+      monthKey: activeMonthKey,
+    });
     setExpenses(StorageService.getExpenses());
     setNewExpenseName('');
     setNewExpensePrice('0');
     setIsAddingExpense(false);
-    onShowToast?.('បានបន្ថែមចំណាយថ្មី និង Sync ទៅ Cloud ជោគជ័យ!', 'success');
+    onShowToast?.(
+      `បានបន្ថែមចំណាយថ្មីក្នុង Sheet ${monthNames[selectedMonth]} ${selectedYear} ជោគជ័យ!`,
+      'success'
+    );
+  };
+
+  const handleCopyPrevMonthExpenses = (zeroPrices: boolean) => {
+    const created = StorageService.copyExpensesToMonth(
+      prevMonthInfo.monthKey,
+      activeMonthKey,
+      zeroPrices
+    );
+    setExpenses(StorageService.getExpenses());
+    onShowToast?.(
+      `បានចម្លងបញ្ជីចំណាយ ${created.length} មុខ ចូល Sheet ${monthNames[selectedMonth]} ${selectedYear}!`,
+      'success'
+    );
   };
 
   const handleDeleteExpense = (id: string) => {
@@ -915,6 +1090,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
     if (field === 'prevSave' || field === 'prevSaveD') {
       return {
         ...current,
+        baseMonthKey: DEFAULT_BASE_SAVINGS_MONTH,
         [field]: numericVal,
       };
     }
@@ -983,6 +1159,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
   const handleResetPrevSavingsDefaults = () => {
     const nextConfig: ReportSavingsConfig = {
       ...savingsRef.current,
+      baseMonthKey: DEFAULT_BASE_SAVINGS_MONTH,
       prevSave: DEFAULT_REPORT_SAVINGS.prevSave,
       prevSaveD: DEFAULT_REPORT_SAVINGS.prevSaveD,
     };
@@ -993,14 +1170,14 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
     onShowToast?.('បានកំណត់ប្រាក់ខែមុនត្រឡប់ទៅ $5,565 & $1,435 វិញ!', 'info');
   };
 
-  // Export Live Ledger to CSV
+  // Export Active Sheet to CSV
   const handleExportCsv = () => {
     let csv = 'Game Name,Category,Buy-in,Sell-out,Profit,Date,Source,ReceiptNo\n';
-    rows.forEach((r) => {
+    monthRows.forEach((r) => {
       csv += `"${r.gameName}","${r.category}",${r.buyIn},${r.sellOut},${r.profit},"${r.date}","${r.source || 'manual'}","${r.receiptNo || ''}"\n`;
     });
     csv += '\nExpense Item,Price\n';
-    expenses.forEach((e) => {
+    monthExpenses.forEach((e) => {
       csv += `"${e.name}",${e.price}\n`;
     });
     csv += `\nTotal Cost,${totalCost}\nTotal Price,${totalPrice}\nTotal Profit,${totalProfit}\nTotal Expense,${totalExpense}\nTotal Profit After Expense,${totalProfitAfterExpense}\n`;
@@ -1088,7 +1265,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
     }
   };
 
-  // Execute import from Google Sheets
+  // Execute import from Google Sheets (scoped cleanly to monthly sheet)
   const handleExecuteImportSheets = () => {
     const validRows = parsedSheetsData.rows.filter((r) => r.isValid);
     if (validRows.length === 0) {
@@ -1098,24 +1275,31 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
 
     pushUndoSnapshot(rows);
 
+    const rowsWithMonth = validRows.map((r) => ({
+      ...r,
+      monthKey: pasteLockToActiveSheet
+        ? activeMonthKey
+        : parseReportDateToMonthKey(r.date, activeMonthKey),
+    }));
+
     if (pasteImportMode === 'replace') {
       if (
         !window.confirm(
-          `តើអ្នកពិតជាចង់ជំនួសទិន្នន័យ Manual ទាំងអស់ដោយ ${validRows.length} ជួរដេកថ្មីនេះមែនទេ?`
+          `តើអ្នកពិតជាចង់ជំនួសទិន្នន័យ Manual ក្នុង Sheet ខែ ${fullMonthNames[selectedMonth]} ${selectedYear} ទាំងអស់ដោយ ${validRows.length} ជួរដេកថ្មីនេះមែនទេ? (ទិន្នន័យខែផ្សេងៗនឹងត្រូវបានរក្សាទុកដដែល)`
         )
       ) {
         return;
       }
-      StorageService.replaceManualReportRows(validRows);
+      StorageService.replaceManualReportRowsForMonth(activeMonthKey, rowsWithMonth);
     } else {
-      StorageService.addMultipleReportRows(validRows);
+      StorageService.addMultipleReportRows(rowsWithMonth);
     }
 
     setRows(StorageService.getReportRows());
     setIsPasteModalOpen(false);
     setPasteRawText('');
     onShowToast?.(
-      `✅ បានបញ្ចូល ${validRows.length} ជួរដេកពី Google Sheets ជោគជ័យ!`,
+      `✅ បានបញ្ចូល ${validRows.length} ជួរដេកទៅក្នុង Sheet ${monthNames[selectedMonth]} ${selectedYear} ជោគជ័យ!`,
       'success'
     );
   };
@@ -1303,7 +1487,60 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
         </div>
       </div>
 
-      {/* 2. FORMULA BAR (Exact Google Sheets Formula Display) */}
+      {/* 2. GOOGLE SHEETS TABS BAR (1 Month = 1 Isolated Sheet Tab) */}
+      <div className="bg-[#0b1710] border-b border-emerald-800/60 px-3 sm:px-4 pt-2 flex items-end justify-between gap-2 overflow-x-auto">
+        <div className="flex items-end gap-1 min-w-max">
+          {sheetTabs.map((tab) => {
+            const isActive = tab.key === activeMonthKey;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => handleSelectSheetTab(tab.year, tab.monthIndex)}
+                className={`px-3 py-1.5 rounded-t-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-2 border border-b-0 ${
+                  isActive
+                    ? 'bg-[#0f1d16] text-emerald-300 border-emerald-600/70 shadow-[0_-2px_10px_rgba(16,185,129,0.18)]'
+                    : 'bg-[#08100c] text-gray-400 hover:text-gray-200 hover:bg-[#0d1912] border-emerald-950/70'
+                }`}
+                title={`Switch to ${tab.fullLabel} Sheet (${tab.rowCount} rows)`}
+              >
+                <i
+                  className={`fa-solid fa-file-lines text-[11px] ${
+                    isActive ? 'text-emerald-400' : 'text-gray-500'
+                  }`}
+                ></i>
+                <span className="font-orbitron tracking-wide">{tab.label}</span>
+                <span
+                  className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
+                    isActive
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                      : 'bg-gray-800/80 text-gray-400'
+                  }`}
+                >
+                  {tab.rowCount}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={handleOpenNextMonthSheet}
+            className="ml-1 mb-0.5 px-2.5 py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-700/50 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+            title="Create / Open next month blank sheet"
+          >
+            <i className="fa-solid fa-plus text-[10px]"></i>
+            <span>New Month Sheet</span>
+          </button>
+        </div>
+
+        <span className="hidden lg:inline-flex items-center gap-1.5 pb-1.5 text-[10px] font-mono text-emerald-400/80 whitespace-nowrap shrink-0">
+          <i className="fa-solid fa-layer-group text-[10px]"></i>
+          <span>Active Sheet: {fullMonthNames[selectedMonth]} {selectedYear}</span>
+        </span>
+      </div>
+
+      {/* 3. FORMULA BAR (Exact Google Sheets Formula Display) */}
       <div className={`bg-[#0f1d16] border-b border-emerald-900/40 px-4 py-2 flex items-center gap-3 ${sizeConfig.formulaText} font-mono`}>
         <span className="font-bold text-emerald-400 bg-emerald-950 px-2 py-0.5 rounded border border-emerald-800/60 select-none">
           fx
@@ -1438,10 +1675,10 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <i className="fa-solid fa-list-check text-emerald-300"></i>
                 <span className="font-bold text-xs uppercase tracking-wider">
-                  Sales &amp; Product Ledger (Cols A - F)
+                  Sales &amp; Product Ledger — {monthNames[selectedMonth]} {selectedYear}
                 </span>
                 <span className="text-[10px] font-mono bg-emerald-950 px-2 py-0.5 rounded text-emerald-200">
-                  {displayedRows.length} of {rows.length}
+                  {displayedRows.length} of {monthRows.length}
                 </span>
 
                 {/* Undo (Ctrl+Z) Button */}
@@ -1538,7 +1775,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                       : 'bg-[#182a20] text-gray-300 hover:text-white'
                   }`}
                 >
-                  All ({rows.length})
+                  All ({monthRows.length})
                 </button>
                 <button
                   type="button"
@@ -1564,29 +1801,29 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                   Manual ({manualRowCount})
                 </button>
 
-                {/* Delete all manual rows action */}
+                {/* Delete all manual rows action in active month */}
                 {manualRowCount > 0 && (
                   <button
                     type="button"
                     onClick={handleClearManualRows}
                     className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-950/70 hover:bg-red-900 text-red-300 border border-red-800/50 cursor-pointer transition flex items-center gap-1 ml-1"
-                    title="Delete all manual entries permanently (will not auto-restore)"
+                    title={`Delete manual rows in ${monthNames[selectedMonth]} ${selectedYear} only`}
                   >
                     <i className="fa-solid fa-trash-can text-[9px]"></i>
                     <span>Delete Manual ({manualRowCount})</span>
                   </button>
                 )}
 
-                {/* Clear all rows action */}
-                {rows.length > 0 && (
+                {/* Clear all rows action in active month */}
+                {monthRows.length > 0 && (
                   <button
                     type="button"
                     onClick={handleClearAllRows}
                     className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-950/70 hover:bg-red-900 text-red-300 border border-red-800/50 cursor-pointer transition flex items-center gap-1 ml-1"
-                    title="Clear all rows from report permanently"
+                    title={`Clear all rows in ${monthNames[selectedMonth]} ${selectedYear} only`}
                   >
                     <i className="fa-solid fa-trash-can text-[9px]"></i>
-                    <span>Clear All ({rows.length})</span>
+                    <span>Clear Sheet ({monthRows.length})</span>
                   </button>
                 )}
               </div>
@@ -1625,22 +1862,46 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                   {displayedRows.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="text-center py-12 text-gray-400">
-                        {rows.length === 0 ? (
-                          <div className="flex flex-col items-center justify-center gap-2">
-                            <span>មិនទាន់មានទិន្នន័យប្រតិបត្តិការទេ (No transactions recorded).</span>
-                            <span className="text-xs text-gray-500">អ្នកអាចលក់ទំនិញតាម POS ឬចុច &quot;+ បន្ថែមទំនិញ&quot; ឬ Paste ពី Google Sheets</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const reset = StorageService.resetReportRowsToDefault();
-                                setRows(reset);
-                                onShowToast?.('បានទាញយកទិន្នន័យគំរូដើមទាំង 16 ជួរដេកមកវិញជោគជ័យ!', 'success');
-                              }}
-                              className="mt-2 px-3 py-1.5 bg-emerald-950/60 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/50 rounded-lg text-xs font-semibold cursor-pointer transition flex items-center gap-1.5"
-                            >
-                              <i className="fa-solid fa-rotate-left text-xs"></i>
-                              <span>Restore Sample Data (16 Initial Rows)</span>
-                            </button>
+                        {monthRows.length === 0 ? (
+                          <div className="flex flex-col items-center justify-center gap-2.5">
+                            <span className="font-semibold text-gray-200">
+                              មិនទាន់មានទិន្នន័យប្រតិបត្តិការក្នុង Sheet ខែ {fullMonthNames[selectedMonth]} {selectedYear} ទេ
+                            </span>
+                            <span className="text-xs text-gray-500">
+                              Sheet នេះបំបែកដាច់ដោយឡែកពីខែចាស់ — អ្នកអាច Paste ពី Google Sheets (Ctrl+V) ឬចុច &quot;+ Add Row&quot;
+                            </span>
+                            <div className="flex items-center gap-2 flex-wrap justify-center mt-1">
+                              <button
+                                type="button"
+                                onClick={handleOpenPasteModal}
+                                className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-bold cursor-pointer transition flex items-center gap-1.5"
+                              >
+                                <i className="fa-solid fa-paste text-xs"></i>
+                                <span>Paste Google Sheets ({monthNames[selectedMonth]} {selectedYear})</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setIsAddingRow(true)}
+                                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-700/50 rounded-lg text-xs font-semibold cursor-pointer transition flex items-center gap-1.5"
+                              >
+                                <i className="fa-solid fa-plus text-xs"></i>
+                                <span>Add Row</span>
+                              </button>
+                              {activeMonthKey === '2026-11' && rows.length === 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const reset = StorageService.resetReportRowsToDefault();
+                                    setRows(reset);
+                                    onShowToast?.('បានទាញយកទិន្នន័យគំរូដើមទាំង 16 ជួរដេកមកវិញជោគជ័យ!', 'success');
+                                  }}
+                                  className="px-3 py-1.5 bg-emerald-950/60 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/50 rounded-lg text-xs font-semibold cursor-pointer transition flex items-center gap-1.5"
+                                >
+                                  <i className="fa-solid fa-rotate-left text-xs"></i>
+                                  <span>Restore Sample Data (16 Initial Rows)</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
                         ) : (
                           'No items match the active filters or search query.'
@@ -1964,16 +2225,28 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                 <div className="bg-[#1b4332] text-white px-3 py-2 flex items-center justify-between font-bold text-xs uppercase tracking-wider">
                   <div className="flex items-center gap-1.5">
                     <i className="fa-solid fa-receipt text-emerald-300 text-xs"></i>
-                    <span>Expense (Cols Q - R)</span>
+                    <span>Expense ({monthNames[selectedMonth]} {selectedYear})</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsAddingExpense(true)}
-                    className="w-5 h-5 rounded bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center text-[10px] cursor-pointer"
-                    title="Add Expense Item"
-                  >
-                    <i className="fa-solid fa-plus"></i>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {monthExpenses.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPrevMonthExpenses(true)}
+                        className="px-2 py-0.5 rounded bg-emerald-900/80 hover:bg-emerald-700 text-emerald-200 border border-emerald-500/40 text-[10px] font-mono cursor-pointer transition"
+                        title={`Copy expense items from ${prevMonthInfo.label} with $0 prices`}
+                      >
+                        + Copy {prevMonthInfo.label}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsAddingExpense(true)}
+                      className="w-5 h-5 rounded bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center text-[10px] cursor-pointer"
+                      title="Add Expense Item"
+                    >
+                      <i className="fa-solid fa-plus"></i>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto flex-1">
@@ -1986,66 +2259,92 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-800 font-sans">
-                      {expenses.map((exp) => (
-                        <tr
-                          key={exp.id}
-                          onClick={() => setActiveFormula(`Expense Item: ${exp.name} = $${exp.price.toFixed(2)}`)}
-                          className="hover:bg-white/[0.03] transition-colors group cursor-pointer"
-                        >
-                          <td className={`${sizeConfig.cellPy} ${sizeConfig.cellPx} font-medium text-gray-300`}>
-                            <input
-                              type="text"
-                              value={expenseNameDrafts[exp.id] !== undefined ? expenseNameDrafts[exp.id] : exp.name}
-                              onChange={(e) => handleUpdateExpenseName(exp.id, e.target.value)}
-                              onBlur={() => handleBlurExpenseName(exp.id, exp.name)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  (e.currentTarget as HTMLInputElement).blur();
-                                }
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                              className="w-full bg-transparent text-gray-300 font-medium focus:bg-[#141b2c] focus:px-1.5 py-0.5 rounded border border-transparent focus:border-emerald-500/60 outline-none"
-                            />
-                          </td>
-                          <td className={`${sizeConfig.cellPy} ${sizeConfig.cellPx} text-right font-mono`}>
-                            <input
-                              type="number"
-                              step="any"
-                              value={
-                                expensePriceDrafts[exp.id] !== undefined
-                                  ? expensePriceDrafts[exp.id]
-                                  : exp.price
-                                  ? String(exp.price)
-                                  : ''
-                              }
-                              placeholder="0.00"
-                              onChange={(e) =>
-                                handleUpdateExpensePrice(exp.id, e.target.value)
-                              }
-                              onBlur={() => handleBlurExpensePrice(exp.id)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  (e.currentTarget as HTMLInputElement).blur();
-                                }
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                              className={`w-20 bg-[#141b2c] text-right text-rose-300 px-1.5 py-0.5 rounded border border-gray-700 focus:border-rose-500 outline-none ${sizeConfig.monoText}`}
-                            />
-                          </td>
-                          <td className="py-2 px-2 text-center">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteExpense(exp.id);
-                              }}
-                              className="text-gray-500 hover:text-red-400 opacity-40 group-hover:opacity-100 transition cursor-pointer"
-                            >
-                              <i className="fa-solid fa-trash text-[10px]"></i>
-                            </button>
+                      {monthExpenses.length === 0 ? (
+                        <tr>
+                          <td colSpan={3} className="py-6 px-3 text-center text-gray-400">
+                            <p className="text-xs mb-2.5">
+                              មិនទាន់មានចំណាយសម្រាប់ខែ {monthNames[selectedMonth]} {selectedYear} ទេ ($0.00)
+                            </p>
+                            <div className="flex items-center justify-center gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => handleCopyPrevMonthExpenses(true)}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-600/40 text-[11px] font-semibold cursor-pointer transition"
+                              >
+                                ចម្លងឈ្មោះពី {prevMonthInfo.label} ($0)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setIsAddingExpense(true)}
+                                className="px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-500/40 text-[11px] font-semibold cursor-pointer transition"
+                              >
+                                + បន្ថែមចំណាយថ្មី
+                              </button>
+                            </div>
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        monthExpenses.map((exp) => (
+                          <tr
+                            key={exp.id}
+                            onClick={() => setActiveFormula(`Expense Item: ${exp.name} = $${exp.price.toFixed(2)}`)}
+                            className="hover:bg-white/[0.03] transition-colors group cursor-pointer"
+                          >
+                            <td className={`${sizeConfig.cellPy} ${sizeConfig.cellPx} font-medium text-gray-300`}>
+                              <input
+                                type="text"
+                                value={expenseNameDrafts[exp.id] !== undefined ? expenseNameDrafts[exp.id] : exp.name}
+                                onChange={(e) => handleUpdateExpenseName(exp.id, e.target.value)}
+                                onBlur={() => handleBlurExpenseName(exp.id, exp.name)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    (e.currentTarget as HTMLInputElement).blur();
+                                  }
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="w-full bg-transparent text-gray-300 font-medium focus:bg-[#141b2c] focus:px-1.5 py-0.5 rounded border border-transparent focus:border-emerald-500/60 outline-none"
+                              />
+                            </td>
+                            <td className={`${sizeConfig.cellPy} ${sizeConfig.cellPx} text-right font-mono`}>
+                              <input
+                                type="number"
+                                step="any"
+                                value={
+                                  expensePriceDrafts[exp.id] !== undefined
+                                    ? expensePriceDrafts[exp.id]
+                                    : exp.price
+                                    ? String(exp.price)
+                                    : ''
+                                }
+                                placeholder="0.00"
+                                onChange={(e) =>
+                                  handleUpdateExpensePrice(exp.id, e.target.value)
+                                }
+                                onBlur={() => handleBlurExpensePrice(exp.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    (e.currentTarget as HTMLInputElement).blur();
+                                  }
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                                className={`w-20 bg-[#141b2c] text-right text-rose-300 px-1.5 py-0.5 rounded border border-gray-700 focus:border-rose-500 outline-none ${sizeConfig.monoText}`}
+                              />
+                            </td>
+                            <td className="py-2 px-2 text-center">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteExpense(exp.id);
+                                }}
+                                className="text-gray-500 hover:text-red-400 opacity-40 group-hover:opacity-100 transition cursor-pointer"
+                              >
+                                <i className="fa-solid fa-trash text-[10px]"></i>
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -2155,9 +2454,9 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
               <div className="bg-[#1b4332] text-white px-3 h-9 flex items-center justify-between gap-2 font-bold text-xs uppercase tracking-wider shrink-0">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <i className="fa-solid fa-money-bill-transfer text-emerald-300 text-xs shrink-0"></i>
-                  <span className="truncate">Transfer ({monthNames[selectedMonth]} {selectedYear})</span>
+                  <span className="truncate text-white">Transfer ({monthNames[selectedMonth]} {selectedYear})</span>
                 </div>
-                <span className="text-[10px] font-mono text-emerald-200 whitespace-nowrap shrink-0">
+                <span className="text-[10px] font-mono text-white/90 whitespace-nowrap shrink-0">
                   Manual Input
                 </span>
               </div>
@@ -2173,15 +2472,15 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                   className="flex items-center justify-between gap-2 px-2.5 py-2 min-h-[50px] rounded-lg bg-[#141b2c] hover:bg-white/[0.04] transition cursor-pointer border border-gray-800"
                 >
                   <div className="min-w-0">
-                    <span className={`font-bold ${sizeConfig.totalTitle} text-gray-200 block truncate`}>
+                    <span className={`font-bold ${sizeConfig.totalTitle} text-white block truncate`}>
                       Transfer to save
                     </span>
-                    <p className="text-[9px] text-gray-500 font-mono truncate">
+                    <p className="text-[9px] text-white/75 font-mono truncate">
                       U10 (Insert by yourself)
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <span className="text-xs font-mono text-blue-400 font-bold">$</span>
+                    <span className="text-xs font-mono text-white font-bold">$</span>
                     <input
                       type="number"
                       step="any"
@@ -2209,7 +2508,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                           (e.currentTarget as HTMLInputElement).blur();
                         }
                       }}
-                      className={`w-24 bg-[#0b101b] text-right font-orbitron font-bold text-blue-400 px-2 py-1 rounded border border-gray-700 focus:border-blue-400 outline-none ${sizeConfig.totalText}`}
+                      className={`w-24 bg-[#0b101b] text-right font-orbitron font-bold text-white placeholder-white/40 px-2 py-1 rounded border border-gray-700 focus:border-white/70 outline-none ${sizeConfig.totalText}`}
                     />
                   </div>
                 </div>
@@ -2224,15 +2523,15 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                   className="flex items-center justify-between gap-2 px-2.5 py-2 min-h-[50px] rounded-lg bg-[#141b2c] hover:bg-white/[0.04] transition cursor-pointer border border-gray-800"
                 >
                   <div className="min-w-0">
-                    <span className={`font-bold ${sizeConfig.totalTitle} text-gray-200 block truncate`}>
+                    <span className={`font-bold ${sizeConfig.totalTitle} text-white block truncate`}>
                       Transfer to save D
                     </span>
-                    <p className="text-[9px] text-gray-500 font-mono truncate">
+                    <p className="text-[9px] text-white/75 font-mono truncate">
                       U11 (Insert by yourself)
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <span className="text-xs font-mono text-blue-400 font-bold">$</span>
+                    <span className="text-xs font-mono text-white font-bold">$</span>
                     <input
                       type="number"
                       step="any"
@@ -2260,7 +2559,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                           (e.currentTarget as HTMLInputElement).blur();
                         }
                       }}
-                      className={`w-24 bg-[#0b101b] text-right font-orbitron font-bold text-blue-400 px-2 py-1 rounded border border-gray-700 focus:border-blue-400 outline-none ${sizeConfig.totalText}`}
+                      className={`w-24 bg-[#0b101b] text-right font-orbitron font-bold text-white placeholder-white/40 px-2 py-1 rounded border border-gray-700 focus:border-white/70 outline-none ${sizeConfig.totalText}`}
                     />
                   </div>
                 </div>
@@ -2274,31 +2573,19 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                   }
                   className={`flex items-center justify-between gap-2 px-2.5 py-2 min-h-[50px] rounded-lg transition cursor-pointer border ${
                     profitAfterTransfer >= 0
-                      ? 'bg-blue-950/45 hover:bg-blue-950/65 border-blue-500/40'
+                      ? 'bg-[#1a2438] hover:bg-[#202d45] border-gray-700'
                       : 'bg-rose-950/45 hover:bg-rose-950/65 border-rose-500/40'
                   }`}
                 >
                   <div className="min-w-0">
-                    <span
-                      className={`font-bold ${sizeConfig.totalTitle} block truncate ${
-                        profitAfterTransfer >= 0 ? 'text-blue-300' : 'text-rose-300'
-                      }`}
-                    >
+                    <span className={`font-bold ${sizeConfig.totalTitle} text-white block truncate`}>
                       Profit After Transfer
                     </span>
-                    <p
-                      className={`text-[9px] font-mono truncate ${
-                        profitAfterTransfer >= 0 ? 'text-blue-400' : 'text-rose-400'
-                      }`}
-                    >
+                    <p className="text-[9px] font-mono truncate text-white/75">
                       =U6 - U10 - U11
                     </p>
                   </div>
-                  <span
-                    className={`font-orbitron font-extrabold ${sizeConfig.totalText} whitespace-nowrap shrink-0 ${
-                      profitAfterTransfer >= 0 ? 'text-blue-400' : 'text-rose-400'
-                    }`}
-                  >
+                  <span className={`font-orbitron font-extrabold ${sizeConfig.totalText} text-white whitespace-nowrap shrink-0`}>
                     {formatUsd(profitAfterTransfer)}
                   </span>
                 </div>
@@ -2310,9 +2597,9 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
               <div className="bg-[#1b4332] text-white px-3 h-9 flex items-center justify-between gap-2 font-bold text-xs uppercase tracking-wider shrink-0">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <i className="fa-solid fa-piggy-bank text-emerald-300 text-xs shrink-0"></i>
-                  <span className="truncate">Save &amp; Total ({monthNames[selectedMonth]} {selectedYear})</span>
+                  <span className="truncate text-white">Save &amp; Total ({monthNames[selectedMonth]} {selectedYear})</span>
                   {activeMonthSavings.isAutoCarryForward && (
-                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 whitespace-nowrap shrink-0">
+                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-600/40 text-white border border-emerald-400/40 whitespace-nowrap shrink-0">
                       Auto
                     </span>
                   )}
@@ -2320,7 +2607,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditingPrevBalances((v) => !v)}
-                  className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-700/70 hover:bg-emerald-600 text-emerald-100 border border-emerald-400/30 transition cursor-pointer whitespace-nowrap shrink-0"
+                  className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-700/70 hover:bg-emerald-600 text-white border border-emerald-400/30 transition cursor-pointer whitespace-nowrap shrink-0"
                   title="កែសម្រួលប្រាក់សន្សំដើម (Starting Base Balance)"
                 >
                   {isEditingPrevBalances ? 'រួចរាល់' : 'កែប្រែដើមគ្រា'}
@@ -2332,23 +2619,23 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                 {isEditingPrevBalances && (
                   <div className="p-2.5 rounded-lg bg-[#0b101b] border border-emerald-500/30 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider">
+                      <span className="text-[10px] font-bold text-white uppercase tracking-wider">
                         ប្រាក់ដើមគ្រា ({activeMonthSavings.baseMonthKey})
                       </span>
                       <button
                         type="button"
                         onClick={handleResetPrevSavingsDefaults}
-                        className="text-[10px] font-mono text-gray-400 hover:text-emerald-300 underline cursor-pointer"
+                        className="text-[10px] font-mono text-white/80 hover:text-white underline cursor-pointer"
                       >
                         Reset 5,565 / 1,435
                       </button>
                     </div>
-                    <p className="text-[10px] text-gray-400 font-rajdhani">
+                    <p className="text-[10px] text-white/75 font-rajdhani">
                       ខែក្រោយៗនឹងទាញយកសមតុល្យចុងក្រោយពីខែមុនមកបូកបន្តដោយស្វ័យប្រវត្តិ (Auto Carry Forward)។
                     </p>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[9px] text-gray-400 font-mono mb-0.5">
+                        <label className="block text-[9px] text-white/80 font-mono mb-0.5">
                           Save ដើមគ្រា
                         </label>
                         <input
@@ -2361,11 +2648,11 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                           onBlur={() =>
                             handleBlurSavingsField('prevSave', prevSaveDraft, setPrevSaveDraft)
                           }
-                          className="w-full bg-[#141b2c] text-right font-mono text-xs text-emerald-300 px-2 py-1 rounded border border-gray-700 focus:border-emerald-400 outline-none"
+                          className="w-full bg-[#141b2c] text-right font-mono text-xs text-white px-2 py-1 rounded border border-gray-700 focus:border-white/70 outline-none"
                         />
                       </div>
                       <div>
-                        <label className="block text-[9px] text-gray-400 font-mono mb-0.5">
+                        <label className="block text-[9px] text-white/80 font-mono mb-0.5">
                           Save D ដើមគ្រា
                         </label>
                         <input
@@ -2378,49 +2665,53 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                           onBlur={() =>
                             handleBlurSavingsField('prevSaveD', prevSaveDDraft, setPrevSaveDDraft)
                           }
-                          className="w-full bg-[#141b2c] text-right font-mono text-xs text-emerald-300 px-2 py-1 rounded border border-gray-700 focus:border-emerald-400 outline-none"
+                          className="w-full bg-[#141b2c] text-right font-mono text-xs text-white px-2 py-1 rounded border border-gray-700 focus:border-white/70 outline-none"
                         />
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Row U14: Save = openingSave + U10 */}
+                {/* Row U14: Save = openingSave (prev base + prev U10) + U10 (this month) */}
                 <div
                   onClick={() =>
                     setActiveFormula(
-                      `=${activeMonthSavings.openingSave} + U10 (${formatUsd(activeMonthSavings.openingSave)} ${activeMonthSavings.isAutoCarryForward ? 'Auto ពីខែមុន' : 'ខែមុន'} + ${formatUsd(activeMonthSavings.transferToSave)} = ${formatUsd(saveBalance)})`
+                      `=Save ខែមុន (${formatUsd(activeMonthSavings.openingSave)}) + U10 ខែនេះ (${formatUsd(activeMonthSavings.transferToSave)}) = ${formatUsd(saveBalance)} | [ដើមគ្រា ${formatUsd(activeMonthSavings.prevSaveBase)} + U10 ខែមុន ${formatUsd(activeMonthSavings.priorTransfersSave)}]`
                     )
                   }
                   className="flex items-center justify-between gap-2 px-2.5 py-2 min-h-[50px] rounded-lg bg-[#141b2c] hover:bg-white/[0.04] transition cursor-pointer border border-gray-800"
                 >
                   <div className="min-w-0">
-                    <span className={`font-bold ${sizeConfig.totalTitle} text-gray-200 block truncate`}>Save</span>
-                    <p className="text-[9px] text-gray-500 font-mono truncate">
-                      ={activeMonthSavings.openingSave.toLocaleString('en-US')}+U10 ({activeMonthSavings.isAutoCarryForward ? 'Auto ពីខែមុន' : 'ខែមុន'})
+                    <span className={`font-bold ${sizeConfig.totalTitle} text-white block truncate`}>Save</span>
+                    <p className="text-[9px] text-white/75 font-mono truncate">
+                      {activeMonthSavings.isAutoCarryForward
+                        ? `=ខែមុន ${activeMonthSavings.openingSave.toLocaleString('en-US')} + U10 (${activeMonthSavings.transferToSave.toLocaleString('en-US')})`
+                        : `=${activeMonthSavings.openingSave.toLocaleString('en-US')} + U10 (ដើមគ្រា)`}
                     </p>
                   </div>
-                  <span className={`font-orbitron font-bold ${sizeConfig.totalText} text-blue-400 whitespace-nowrap shrink-0`}>
+                  <span className={`font-orbitron font-bold ${sizeConfig.totalText} text-white whitespace-nowrap shrink-0`}>
                     {formatUsd(saveBalance)}
                   </span>
                 </div>
 
-                {/* Row U15: Save D = openingSaveD + U11 */}
+                {/* Row U15: Save D = openingSaveD (prev base + prev U11) + U11 (this month) */}
                 <div
                   onClick={() =>
                     setActiveFormula(
-                      `=${activeMonthSavings.openingSaveD} + U11 (${formatUsd(activeMonthSavings.openingSaveD)} ${activeMonthSavings.isAutoCarryForward ? 'Auto ពីខែមុន' : 'ខែមុន'} + ${formatUsd(activeMonthSavings.transferToSaveD)} = ${formatUsd(saveDBalance)})`
+                      `=Save D ខែមុន (${formatUsd(activeMonthSavings.openingSaveD)}) + U11 ខែនេះ (${formatUsd(activeMonthSavings.transferToSaveD)}) = ${formatUsd(saveDBalance)} | [ដើមគ្រា ${formatUsd(activeMonthSavings.prevSaveDBase)} + U11 ខែមុន ${formatUsd(activeMonthSavings.priorTransfersSaveD)}]`
                     )
                   }
                   className="flex items-center justify-between gap-2 px-2.5 py-2 min-h-[50px] rounded-lg bg-[#141b2c] hover:bg-white/[0.04] transition cursor-pointer border border-gray-800"
                 >
                   <div className="min-w-0">
-                    <span className={`font-bold ${sizeConfig.totalTitle} text-gray-200 block truncate`}>Save D</span>
-                    <p className="text-[9px] text-gray-500 font-mono truncate">
-                      ={activeMonthSavings.openingSaveD.toLocaleString('en-US')}+U11 ({activeMonthSavings.isAutoCarryForward ? 'Auto ពីខែមុន' : 'ខែមុន'})
+                    <span className={`font-bold ${sizeConfig.totalTitle} text-white block truncate`}>Save D</span>
+                    <p className="text-[9px] text-white/75 font-mono truncate">
+                      {activeMonthSavings.isAutoCarryForward
+                        ? `=ខែមុន ${activeMonthSavings.openingSaveD.toLocaleString('en-US')} + U11 (${activeMonthSavings.transferToSaveD.toLocaleString('en-US')})`
+                        : `=${activeMonthSavings.openingSaveD.toLocaleString('en-US')} + U11 (ដើមគ្រា)`}
                     </p>
                   </div>
-                  <span className={`font-orbitron font-bold ${sizeConfig.totalText} text-blue-400 whitespace-nowrap shrink-0`}>
+                  <span className={`font-orbitron font-bold ${sizeConfig.totalText} text-white whitespace-nowrap shrink-0`}>
                     {formatUsd(saveDBalance)}
                   </span>
                 </div>
@@ -2432,15 +2723,15 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                       `=U14 + U15 (${formatUsd(saveBalance)} + ${formatUsd(saveDBalance)} = ${formatUsd(grandSavingsTotal)})`
                     )
                   }
-                  className="flex items-center justify-between gap-2 px-2.5 py-2 min-h-[50px] rounded-lg bg-blue-950/50 hover:bg-blue-950/70 transition cursor-pointer border border-blue-500/45"
+                  className="flex items-center justify-between gap-2 px-2.5 py-2 min-h-[50px] rounded-lg bg-[#1a2438] hover:bg-[#202d45] transition cursor-pointer border border-gray-700"
                 >
                   <div className="min-w-0">
-                    <span className={`font-bold ${sizeConfig.totalTitle} text-blue-200 block truncate`}>
+                    <span className={`font-bold ${sizeConfig.totalTitle} text-white block truncate`}>
                       Total
                     </span>
-                    <p className="text-[9px] text-blue-400 font-mono truncate">=U14 + U15</p>
+                    <p className="text-[9px] text-white/75 font-mono truncate">=U14 + U15</p>
                   </div>
-                  <span className={`font-orbitron font-extrabold ${sizeConfig.totalText} text-blue-300 whitespace-nowrap shrink-0`}>
+                  <span className={`font-orbitron font-extrabold ${sizeConfig.totalText} text-white whitespace-nowrap shrink-0`}>
                     {formatUsd(grandSavingsTotal)}
                   </span>
                 </div>
@@ -2461,14 +2752,14 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                   <i className="fa-solid fa-file-excel text-lg"></i>
                 </div>
                 <div>
-                  <h4 className="font-orbitron font-bold text-base sm:text-lg text-white flex items-center gap-2">
+                  <h4 className="font-orbitron font-bold text-base sm:text-lg text-white flex items-center gap-2 flex-wrap">
                     <span>Paste from Google Sheets / Excel</span>
                     <span className="text-[10px] font-mono bg-emerald-950 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full">
-                      Cols A - F
+                      Sheet: {monthNames[selectedMonth]} {selectedYear}
                     </span>
                   </h4>
                   <p className="text-xs text-gray-400 font-rajdhani mt-0.5">
-                    Copy cells from your spreadsheet (Ctrl+C) and paste here (Ctrl+V). Tab-separated and CSV values are supported.
+                    Copy cells from your spreadsheet (Ctrl+C) and paste here (Ctrl+V). Each month sheet is stored separately like Google Sheets tabs.
                   </p>
                 </div>
               </div>
@@ -2491,7 +2782,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                 {/* Import Mode */}
                 <div>
                   <label className="block text-[11px] font-bold text-emerald-300 uppercase tracking-wider mb-1.5">
-                    Import Mode:
+                    Import Mode ({monthNames[selectedMonth]} {selectedYear}):
                   </label>
                   <div className="flex items-center gap-2 flex-wrap">
                     <label className="flex items-center gap-1.5 text-xs text-gray-200 cursor-pointer bg-[#0c131f] px-2.5 py-1.5 rounded-lg border border-gray-700 hover:border-emerald-500/60">
@@ -2502,7 +2793,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                         onChange={() => setPasteImportMode('append')}
                         className="accent-emerald-500"
                       />
-                      <span>Append to Existing Ledger</span>
+                      <span>Append to {monthNames[selectedMonth]} Sheet</span>
                     </label>
                     <label className="flex items-center gap-1.5 text-xs text-gray-200 cursor-pointer bg-[#0c131f] px-2.5 py-1.5 rounded-lg border border-gray-700 hover:border-rose-500/60">
                       <input
@@ -2512,7 +2803,7 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                         onChange={() => setPasteImportMode('replace')}
                         className="accent-rose-500"
                       />
-                      <span>Replace All Manual Rows</span>
+                      <span>Replace {monthNames[selectedMonth]} Manual Rows</span>
                     </label>
                   </div>
                 </div>
@@ -2531,6 +2822,23 @@ export const DailyFinancialReport: React.FC<DailyFinancialReportProps> = ({
                     <option value="Product">Product (Accessories / Hardware)</option>
                     <option value="Account">Account (Steam / Epic Games)</option>
                   </select>
+                </div>
+
+                <div className="sm:col-span-2 pt-1 border-t border-gray-800/80 flex items-center justify-between flex-wrap gap-2">
+                  <label className="flex items-center gap-2 text-xs text-emerald-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={pasteLockToActiveSheet}
+                      onChange={(e) => setPasteLockToActiveSheet(e.target.checked)}
+                      className="accent-emerald-500 w-3.5 h-3.5"
+                    />
+                    <span>
+                      ដាក់ទិន្នន័យទាំងអស់ចូល Sheet ខែ <strong>{fullMonthNames[selectedMonth]} {selectedYear}</strong> (កុំឲ្យលាយចូលខែចាស់)
+                    </span>
+                  </label>
+                  <span className="text-[10px] font-mono text-gray-400">
+                    Other months remain untouched
+                  </span>
                 </div>
               </div>
 

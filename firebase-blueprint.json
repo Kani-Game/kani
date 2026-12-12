@@ -11,6 +11,7 @@
         "genre": { "type": "string", "description": "Game genre or product category", "maxLength": 100 },
         "img": { "type": "string", "description": "Cover artwork image URL or data URL" },
         "link": { "type": "string", "description": "Optional download or official store URL" },
+        "telegramPostUrl": { "type": "string", "description": "Optional public Telegram post URL (https://t.me/channel/postId) for embedded video preview" },
         "description": { "type": "string", "description": "Optional short description or receipt details" },
         "price": { "type": "number", "description": "Selling price in USD" },
         "costPrice": { "type": "number", "description": "Buy-in cost price in USD" },
@@ -69,7 +70,8 @@
         "buyIn": { "type": "number" },
         "sellOut": { "type": "number" },
         "profit": { "type": "number" },
-        "date": { "type": "string" }
+        "date": { "type": "string" },
+        "monthKey": { "type": "string", "description": "Month sheet identifier in YYYY-MM format (e.g. 2026-12)" }
       },
       "required": ["id", "gameName", "category", "buyIn", "sellOut", "profit", "date"]
     },
@@ -80,7 +82,8 @@
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
-        "price": { "type": "number" }
+        "price": { "type": "number" },
+        "monthKey": { "type": "string", "description": "Month sheet identifier in YYYY-MM format (e.g. 2026-12)" }
       },
       "required": ["id", "name", "price"]
     },

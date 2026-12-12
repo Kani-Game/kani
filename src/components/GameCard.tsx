@@ -3,6 +3,7 @@ import { Game } from '../types/game';
 import { computeSteamOnlinePricing } from '../utils/pricingUtils';
 import { StorageService, isFreeGameTag } from '../services/storageService';
 import { renderRichDescription, stripMarkdownLinksForTitle } from './RichDescription';
+import { parseVideoEmbedSource, resolveGameTelegramPostUrl } from './TelegramPostEmbed';
 
 interface GameCardProps {
   game: Game;
@@ -33,6 +34,15 @@ export const GameCard: React.FC<GameCardProps> = ({
   const isProduct = lowerTag.includes('product');
   const isFreeGame = isFreeGameTag(game.tag);
   const freeGameDescription = isFreeGame ? (game.description || '').trim() : '';
+  const resolvedVideoUrl = resolveGameTelegramPostUrl(game);
+  const resolvedVideoSource = resolvedVideoUrl
+    ? parseVideoEmbedSource(resolvedVideoUrl, { allowGoogleDrive: true })
+    : null;
+  const hasTelegramVideo = Boolean(resolvedVideoSource);
+  const nonTelegramDownloadLink =
+    game.link?.trim() && !parseVideoEmbedSource(game.link, { allowGoogleDrive: false })
+      ? game.link.trim()
+      : '';
   const shouldShowStandardPrice = (isSteam && showSteamOfflinePrice) || (isProduct && showProductPrice);
   const standardPrice = shouldShowStandardPrice ? StorageService.getGamePrice(game) : 0;
 
@@ -407,9 +417,9 @@ export const GameCard: React.FC<GameCardProps> = ({
                   className="flex items-center gap-1.5 w-full"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {game.link?.trim() && (
+                  {nonTelegramDownloadLink && (
                     <a
-                      href={game.link.trim()}
+                      href={nonTelegramDownloadLink}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="flex-1 min-w-0 h-7 px-2 rounded-md bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] font-rajdhani font-bold tracking-wide flex items-center justify-center gap-1.5 transition-all shadow-sm whitespace-nowrap"
@@ -426,13 +436,43 @@ export const GameCard: React.FC<GameCardProps> = ({
                       onOpenPreview(game);
                     }}
                     className={`${
-                      game.link?.trim() ? 'px-2.5 shrink-0' : 'flex-1 w-full px-2'
-                    } h-7 rounded-md bg-[#122624]/95 hover:bg-emerald-900/80 text-emerald-300 hover:text-white border border-emerald-500/40 hover:border-emerald-400 text-[11px] font-rajdhani font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap`}
-                    title="View Description & PC System Requirements"
-                    aria-label={`View Details for ${game.name}`}
+                      nonTelegramDownloadLink ? 'px-2.5 shrink-0' : 'flex-1 w-full px-2'
+                    } h-7 rounded-md ${
+                      hasTelegramVideo
+                        ? 'bg-gradient-to-r from-sky-600/90 to-cyan-600/90 hover:from-sky-500 hover:to-cyan-500 text-white border border-sky-400/60 shadow-sm'
+                        : 'bg-[#122624]/95 hover:bg-emerald-900/80 text-emerald-300 hover:text-white border border-emerald-500/40 hover:border-emerald-400'
+                    } text-[11px] font-rajdhani font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap`}
+                    title={
+                      hasTelegramVideo
+                        ? 'Watch Embedded Telegram Video & Details'
+                        : 'View Description & PC System Requirements'
+                    }
+                    aria-label={
+                      hasTelegramVideo
+                        ? `Watch Telegram video for ${game.name}`
+                        : `View Details for ${game.name}`
+                    }
                   >
-                    <i className="fa-solid fa-microchip text-[11px] shrink-0"></i>
-                    <span>{game.link?.trim() ? 'Spec' : 'មើលព័ត៌មាន & Spec'}</span>
+                    <i
+                      className={`${
+                        resolvedVideoSource?.kind === 'youtube'
+                          ? 'fa-brands fa-youtube'
+                          : resolvedVideoSource?.kind === 'telegram'
+                          ? 'fa-brands fa-telegram'
+                          : hasTelegramVideo
+                          ? 'fa-solid fa-play'
+                          : 'fa-solid fa-microchip'
+                      } text-[11px] shrink-0`}
+                    ></i>
+                    <span>
+                      {hasTelegramVideo
+                        ? nonTelegramDownloadLink
+                          ? 'Video'
+                          : 'មើល Video'
+                        : nonTelegramDownloadLink
+                        ? 'Spec'
+                        : 'មើលព័ត៌មាន & Spec'}
+                    </span>
                   </button>
                 </div>
               ) : (

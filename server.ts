@@ -814,6 +814,105 @@ async function startServer() {
 
   app.use(express.json({ limit: '2mb' }));
 
+  // Public Telegram Post Video Stream Resolver (strictly allowlisted to t.me / telegram.me public posts)
+  const telegramVideoCache = new Map<
+    string,
+    {
+      payload: {
+        canonicalUrl: string;
+        channel: string;
+        postId: string;
+        videoUrl: string | null;
+        thumbnailUrl: string | null;
+        duration: string | null;
+        tooBig: boolean;
+        authorName: string | null;
+      };
+      expiresAt: number;
+    }
+  >();
+
+  app.get('/api/telegram-video', async (req: Request, res: Response) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    if (!rawUrl) {
+      res.status(400).json({ error: 'Missing Telegram post URL.' });
+      return;
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
+    } catch {
+      res.status(400).json({ error: 'Invalid Telegram URL.' });
+      return;
+    }
+
+    const host = parsedUrl.hostname.toLowerCase().replace(/^www\./, '');
+    if (host !== 't.me' && host !== 'telegram.me') {
+      res.status(400).json({ error: 'Only t.me or telegram.me URLs are supported.' });
+      return;
+    }
+
+    const segments = parsedUrl.pathname.split('/').filter(Boolean);
+    let channel = segments[0] || '';
+    let postId = segments[1] || '';
+    if (channel.toLowerCase() === 's' && segments.length >= 3) {
+      channel = segments[1];
+      postId = segments[2];
+    }
+
+    if (!/^[a-zA-Z0-9_]{3,64}$/.test(channel) || !/^\d+$/.test(postId) || channel.toLowerCase() === 'c') {
+      res.status(400).json({ error: 'Only public channel posts (t.me/channel/123) are supported.' });
+      return;
+    }
+
+    const canonicalUrl = `https://t.me/${channel}/${postId}`;
+    const cacheKey = `${channel.toLowerCase()}/${postId}`;
+    const now = Date.now();
+    const cached = telegramVideoCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      res.json(cached.payload);
+      return;
+    }
+
+    try {
+      const embedHtml = await fetchTextWithTimeout(`${canonicalUrl}?embed=1&dark=1`, 8000);
+      const videoMatch = embedHtml.match(/<video[^>]+src="([^"]+)"/i);
+      const thumbMatch = embedHtml.match(/tgme_widget_message_video_thumb[^>]+background-image:url\('([^']+)'\)/i);
+      const durationMatch = embedHtml.match(/<time[^>]+message_video_duration[^>]*>([^<]+)<\/time>/i);
+      const authorMatch = embedHtml.match(/tgme_widget_message_owner_name[^>]*><span[^>]*>([^<]+)<\/span>/i);
+
+      const videoUrl = videoMatch?.[1] ? decodeHtmlEntities(videoMatch[1]) : null;
+      const thumbnailUrl = thumbMatch?.[1] ? decodeHtmlEntities(thumbMatch[1]) : null;
+      const duration = durationMatch?.[1] ? decodeHtmlEntities(durationMatch[1].trim()) : null;
+      const authorName = authorMatch?.[1] ? decodeHtmlEntities(authorMatch[1].trim()) : null;
+      const tooBig = !videoUrl && /Media is too big|message_media_not_supported/i.test(embedHtml);
+
+      const payload = {
+        canonicalUrl,
+        channel,
+        postId,
+        videoUrl,
+        thumbnailUrl,
+        duration,
+        tooBig,
+        authorName,
+      };
+
+      telegramVideoCache.set(cacheKey, {
+        payload,
+        expiresAt: now + 5 * 60 * 1000, // 5 min cache (telesco.pe CDN tokens expire periodically)
+      });
+
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      res.json(payload);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to inspect Telegram post.';
+      res.status(502).json({ error: message });
+    }
+  });
+
   // Steam Store Spec & Auto-Fill Proxy Endpoint
   app.get('/api/steam-spec', async (req: Request, res: Response) => {
     const nameQuery = typeof req.query.name === 'string' ? req.query.name.trim() : '';

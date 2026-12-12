@@ -8,6 +8,7 @@ import {
 import { computeSteamOnlinePricing } from '../utils/pricingUtils';
 import { StorageService, isFreeGameTag } from '../services/storageService';
 import { renderRichDescription } from './RichDescription';
+import { parseVideoEmbedSource, resolveGameTelegramPostUrl, TelegramPostEmbed } from './TelegramPostEmbed';
 import {
   analyzePcCompatibilityWithAi,
   comparePcWithGameSpec,
@@ -284,7 +285,14 @@ export const GameModal: React.FC<GameModalProps> = ({
   const activeCover = !imgError
     ? game.img || steamSpec?.coverImage || fallbackImg
     : steamSpec?.coverImage || fallbackImg;
-  const steamStoreUrl = game.link || (!isSteamSkipped ? steamSpec?.steamUrl : undefined);
+  const telegramPostUrl = resolveGameTelegramPostUrl(game);
+  const isLinkVideoSource = Boolean(parseVideoEmbedSource(game.link, { allowGoogleDrive: false }));
+  const steamStoreUrl =
+    game.link && !isLinkVideoSource
+      ? game.link
+      : !isSteamSkipped
+      ? steamSpec?.steamUrl
+      : undefined;
 
   return (
     <div
@@ -536,6 +544,13 @@ export const GameModal: React.FC<GameModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Telegram Post Video Embed Section */}
+          {telegramPostUrl && (
+            <div className="px-5 sm:px-6 pt-5">
+              <TelegramPostEmbed postUrl={telegramPostUrl} />
+            </div>
+          )}
 
           {/* PC System Requirements Section */}
           <div className="p-5 sm:p-6 space-y-4">
